@@ -97,6 +97,10 @@ jobs:
         WordPress.WP.AlternativeFunctions.file_system_operations_fclose
         WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
         WordPress.WP.AlternativeFunctions.file_system_operations_fread
+      # Request input followed to SQL, output, headers, files and shell
+      # commands (Psalm). Clean on 2026-11-29; a canary echo of $_GET was
+      # caught, so a quiet run means the code was analysed.
+      psalm-taint: true
 
   # PHPUnit on 8.4 and 8.5 with coverage to Codecov, and SonarQube Cloud
   # (shared with the other own plugins). The tests are the stand-alone
