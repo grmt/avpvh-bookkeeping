@@ -597,8 +597,8 @@ function avbk_render_review_confirmed_notice(): void {
     if (!empty($_GET['underpaid'])) : ?>
             <div class="notice notice-error is-dismissible"><p>
                 <strong>Onderbetaling verwerkt.</strong>
-                Ontvangen &euro; <?php echo esc_html(number_format((float) $_GET['requested_total'] - (float) $_GET['underpaid'], 2, ',', '.')); ?>;
-                geselecteerde openstaande bijdragen &euro; <?php echo esc_html(number_format((float) $_GET['requested_total'], 2, ',', '.')); ?>.
+                Ontvangen &euro; <?php echo esc_html(number_format((float) ($_GET['requested_total'] ?? 0) - (float) ($_GET['underpaid'] ?? 0), 2, ',', '.')); ?>;
+                geselecteerde openstaande bijdragen &euro; <?php echo esc_html(number_format((float) ($_GET['requested_total'] ?? 0), 2, ',', '.')); ?>.
                 Er blijft &euro; <?php echo esc_html(number_format((float) $_GET['underpaid'], 2, ',', '.')); ?> openstaan.
                 Het ontvangen bedrag is van boven naar beneden over de gekozen regels verdeeld.
             </p></div>

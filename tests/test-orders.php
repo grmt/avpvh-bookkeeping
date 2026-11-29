@@ -185,7 +185,7 @@ function add_filter(string $tag, $callback, int $priority = 10, int $accepted_ar
 function remove_filter(string $tag, $callback, int $priority = 10): bool { return true; }
 function add_shortcode(string $tag, $callback): void { $GLOBALS['shortcodes'][$tag] = $callback; }
 function wp_enqueue_style(string $handle, string $src, array $deps = [], $ver = false): void {}
-function wp_enqueue_script(string $handle, string $src, array $deps = [], $ver = false, bool $in_footer = false): void {}
+function wp_enqueue_script(string $handle, string $src, array $deps = [], $ver = false, bool $in_footer = false): void { $GLOBALS['scripts'][$handle] = ['deps' => $deps, 'footer' => $in_footer]; }
 function selected($val, $current, bool $echo = true) {
     $res = ((string) $val === (string) $current) ? ' selected="selected"' : '';
     if ($echo) echo $res;
@@ -606,6 +606,8 @@ check(AVBK_DB::fee_item_quantity_label($single_fee_item) === '1 shirt', 'fee_ite
 // -------------------------------------------------------------
 reset_test_env();
 $controller = new AVBK_Tshirt_Order(); $controller->register();
+$controller->enqueue_assets();
+check(($GLOBALS['scripts']['avbk-order-email-links'] ?? null) === ['deps' => [], 'footer' => true] && $GLOBALS['scripts']['avbk-tshirt-order'] === ['deps' => ['avbk-order-email-links'], 'footer' => true], 'T-shirt page: the e-mail link helper loads in the footer, before the form script');
 $html = $controller->render();
 
 check(str_contains($html, 'Lustrum T-shirts 50 jaar'), 'Form contains title heading');

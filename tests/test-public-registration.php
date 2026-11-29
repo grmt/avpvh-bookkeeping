@@ -139,4 +139,4 @@ foreach (['book', 'tshirt', 'congress'] as $kind) {
 $_GET = [];
 (new AVBK_Book_Order())->enqueue_assets();
 (new AVBK_Tshirt_Order())->enqueue_assets();
-check(($GLOBALS['scripts']['avbk-tshirt-order'] ?? []) === ['avbk-order-email-links'], 'Order forms load shared account-link formatting before the garment script');
+check(($GLOBALS['scripts']['avbk-tshirt-order']['deps'] ?? []) === ['avbk-order-email-links'], 'Order forms load shared account-link formatting before the garment script');

@@ -50,7 +50,7 @@ class AVBK_Book_Order implements AVBK_Component {
     }
 
     public function enqueue_assets(): void {
-        wp_enqueue_script('avbk-order-email-links', AVBK_PLUGIN_URL . 'assets/order-email-links.js', [], avbk_asset_version('assets/order-email-links.js'));
+        wp_enqueue_script('avbk-order-email-links', AVBK_PLUGIN_URL . 'assets/order-email-links.js', [], avbk_asset_version('assets/order-email-links.js'), true);
         wp_enqueue_style(
             'avbk-book-order',
             AVBK_PLUGIN_URL . 'assets/book-order.css',

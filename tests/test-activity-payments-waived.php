@@ -76,5 +76,6 @@ $table = (string) ob_get_clean();
 check(str_contains($table, 'data-col="open"') && str_contains($table, 'data-col="status" data-filter="select"'), 'Table: Nog te betalen and a Status filter');
 check(str_contains($table, 'data-total-col="open" data-sort-value="80.00"'), 'Table: total still to pay (30 + 50 + 0)');
 check(str_contains($table, 'data-total-col="totaal" data-sort-value="100.00"'), 'Table: the waived item is left out of the total due');
+check(str_contains($table, '<a href="https://example.test/wp-admin/admin.php?page=avbk-reminders">Herinneringen</a>'), 'Table: a link to Herinneringen, to ask everyone at once');
 
 exit($failures ? 1 : 0);
