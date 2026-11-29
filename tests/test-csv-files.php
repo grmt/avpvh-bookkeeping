@@ -25,6 +25,9 @@ function check_admin_referer($action) { if (($GLOBALS['export_nonce'] ?? '') !==
 function sanitize_key($v) { return strtolower(preg_replace('/[^a-z0-9_\-]/i', '', (string) $v)); }
 function sanitize_text_field($v) { return trim((string) $v); }
 function wp_unslash($v) { return $v; }
+function wp_safe_redirect($url) { throw new RuntimeException('redirect ' . $url); }
+function add_query_arg(array $args, string $url) { return $url . '?' . http_build_query($args); }
+function admin_url($path = '') { return 'https://example.test/wp-admin/' . $path; }
 function esc_html($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); }
 final class AVPVH_DB {
     public static function get_activity(int $id): ?object { return (object) ['name' => 'Excursie']; }
@@ -36,6 +39,8 @@ final class AVBK_Tshirt_Order { const DEFAULT_PRICE = 20.0; }
 final class AVBK_DB {
     public static array $order_filters = [];
     public static array $payment_urls = [];
+    public static array $rates = [];
+    public static function save_activity_rate(...$args): void { self::$rates[] = $args; }
     public static function save_activity_payment_url(int $activity_id, string $url): void {
         if (!str_starts_with($url, 'https://')) throw new InvalidArgumentException('Gebruik een geldige https://-betaallink.');
         self::$payment_urls[$activity_id] = $url;
@@ -143,6 +148,28 @@ $_POST = ['activity_id' => '7', 'payment_url' => 'javascript:alert(1)'];
 check(download($admin, 'handle_save_activity_payment_url') === 'DIED: Gebruik een geldige https://-betaallink.'
     && ($GLOBALS['die_args']['response'] ?? 0) === 400 && AVBK_DB::$payment_urls === [], 'Payment link: a non-https link is refused with a 400 and not saved');
 $_POST = [];
+
+// --- activity rates: an empty or missing age is no limit -------------------------------
+$GLOBALS['export_nonce'] = 'avbk_save_activity_rate';
+$_POST = ['activity_id' => '3', 'min_age' => '4', 'max_age' => '', 'label' => 'Kind', 'rate' => '7,50'];
+check(str_starts_with(download($admin, 'handle_save_activity_rate'), 'DIED: redirect '), 'Rate: saved, then back to Tarieven');
+check(array_slice(AVBK_DB::$rates[0], 1, 3) === [3, 4, null] && AVBK_DB::$rates[0][5] === 7.5, 'Rate: an empty maximum age is no limit');
+$_POST = ['activity_id' => '3', 'label' => 'Iedereen', 'rate' => '10'];
+download($admin, 'handle_save_activity_rate');
+check(array_slice(AVBK_DB::$rates[1], 2, 2) === [null, null], 'Rate: missing age fields are no limit, not 0');
+$_POST = [];
+
+// --- the review queue notice after an underpayment ------------------------------------
+require AVBK_PLUGIN_DIR . 'admin/review-queue.php';
+function notice(array $get): string {
+    $_GET = $get;
+    ob_start();
+    avbk_render_review_confirmed_notice();
+    $_GET = [];
+    return (string) ob_get_clean();
+}
+check(str_contains(notice(['underpaid' => '5', 'requested_total' => '20']), 'Ontvangen &euro; 15,00;'), 'Underpaid notice: received is requested minus underpaid');
+check(str_contains(notice(['underpaid' => '5']), 'bijdragen &euro; 0,00.'), 'Underpaid notice: a missing total gives 0,00, no PHP notice');
 
 // --- reading the Google Sheet ---------------------------------------------------------
 $url = 'https://docs.google.com/spreadsheets/d/abc123/edit#gid=5';

@@ -713,8 +713,9 @@ class AVBK_Admin implements AVBK_Component {
 
         $id = (int) ($_POST['id'] ?? 0);
         $activity_id = (int) ($_POST['activity_id'] ?? 0);
-        $min_age = $_POST['min_age'] !== '' ? (int) $_POST['min_age'] : null;
-        $max_age = $_POST['max_age'] !== '' ? (int) $_POST['max_age'] : null;
+        // A missing or empty field means no age limit (null), not 0.
+        $min_age = ($_POST['min_age'] ?? '') !== '' ? (int) $_POST['min_age'] : null;
+        $max_age = ($_POST['max_age'] ?? '') !== '' ? (int) $_POST['max_age'] : null;
         $for_students = !empty($_POST['for_students']);
         $flag_id = (int) ($_POST['flag_id'] ?? 0) ?: null;
         $label = sanitize_text_field(wp_unslash($_POST['label'] ?? ''));

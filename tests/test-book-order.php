@@ -201,7 +201,7 @@ function remove_action(string $tag, $callback): void {}
 function add_filter(string $tag, $callback, int $priority = 10, int $accepted_args = 1): void {}
 function remove_filter(string $tag, $callback, int $priority = 10): bool { return true; }
 function add_shortcode(string $tag, $callback): void { $GLOBALS['shortcodes'][$tag] = $callback; }
-function wp_enqueue_script($handle, $src, $deps = [], $ver = false, $footer = false): void { $GLOBALS['scripts'][$handle] = $deps; }
+function wp_enqueue_script($handle, $src, $deps = [], $ver = false, $footer = false): void { $GLOBALS['scripts'][$handle] = ['deps' => $deps, 'footer' => $footer]; }
 function wp_enqueue_style(string $handle, string $src, array $deps = [], $ver = false): void {}
 function selected($val, $current, bool $echo = true) {
     $res = ((string) $val === (string) $current) ? ' selected="selected"' : '';
@@ -657,6 +657,8 @@ check(AVBK_DB::fee_item_quantity_label($single_fee_item) === '1 exemplaar', 'fee
 
 // 8. Frontend Shortcode Form Rendering
 $book_order = new AVBK_Book_Order(); $book_order->register();
+$book_order->enqueue_assets();
+check(($GLOBALS['scripts']['avbk-order-email-links'] ?? null) === ['deps' => [], 'footer' => true], 'Book page: the e-mail link helper loads in the footer');
 $form_html = $book_order->render();
 check(str_contains($form_html, 'Over het boek'), 'Order form contains book flaptekst heading');
 check(str_contains($form_html, 'Boekpresentatie begin 2027'), 'Order form contains 2027 presentation section');
