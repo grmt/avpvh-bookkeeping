@@ -741,6 +741,7 @@ function avbk_render_activity_payment_request_notices(): void {
 /** The participants table with paid and due totals. */
 function avbk_render_activity_participants_table($activity_id, $participants, $config): void {
 ?><p class="description">Zoek of filter in de velden onder de kolomkoppen. Klik op een kolomkop om te sorteren.</p>
+            <p class="description">Iedereen met een openstaand bedrag tegelijk om betaling vragen? Dat doe je via <a href="<?php echo esc_url(admin_url('admin.php?page=avbk-reminders')); ?>">Herinneringen</a>; filter daar in de kolom Posten op deze activiteit.</p>
             <div data-avpvh-sortable>
             <div class="avpvh-table-tools">
                 <button type="button" class="button button-small avpvh-col-toggle-btn">Kolommen</button>
