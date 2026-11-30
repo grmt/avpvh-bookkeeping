@@ -1,5 +1,5 @@
 """Synthetic payroll parsing and recurring-schedule regressions."""
-import datetime as dt
+import types,unittest.mock,datetime as dt
 import importlib.util
 from pathlib import Path
 import unittest
@@ -39,4 +39,11 @@ class Payroll(unittest.TestCase):
  def test_old_tax_account_cannot_be_used_for_new_period(self):
   config={**CONFIG,'legacy_tax_ibans':['NL02ABNA0123456789'],'tax_account_change_date':'2026-05-01'}
   with self.assertRaises(ValueError):payroll.parse_document(TAX.replace('NL91ABNA0417164300','NL02ABNA0123456789'),config)
+ def test_worker_starts_the_on_demand_wpcli_service(self):
+  seen={}
+  def run(command,**kwargs):
+   seen['command']=command
+   return types.SimpleNamespace(returncode=0,stdout='{}')
+  with unittest.mock.patch.object(payroll.subprocess,'run',run):payroll.worker({'company_id':2,'user_id':1},'context')
+  self.assertEqual(seen['command'][4:9],['run','-T','--rm','--no-deps','wpcli-company'])
 if __name__=='__main__':unittest.main()
