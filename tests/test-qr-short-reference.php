@@ -50,6 +50,11 @@ $html = AVBK_QR::manual_transfer_html(40, (object) ['id' => 601, 'description' =
 check(str_contains($html, 'NL00TEST0123456789') && str_contains($html, 'Testclub'), 'The manual transfer names the IBAN and the club');
 check(str_contains($html, '<code>PVH-40-B1: Shirt &lt;M&gt;</code>'), 'and the escaped reference');
 
+$tax = explode("\n", AVBK_QR::epc_payload_to('NL00 TEST 0123 4567 89', 'Belastingdienst', 12.5, '1234 5678 9012 3456', true));
+check($tax[9] === '1234567890123456' && $tax[10] === '', 'A betalingskenmerk goes in the structured field, not the omschrijving');
+$salary = explode("\n", AVBK_QR::epc_payload_to('NL00TEST0123456789', 'Medewerker', 12.5, 'Salaris oktober'));
+check($salary[9] === '' && $salary[10] === 'Salaris oktober', 'Other payments keep the omschrijving');
+
 AVBK_DB::$can_store = false;
 check(AVBK_QR::remittance_for_fee_item(40, $shirt) === 'PVH-40-F601: Lustrumkleding 2026', 'Without storage the long form is used');
 check(AVBK_QR::remittance_for_balance([$paid], 40) === 'PVH-40', 'Nothing open: just the member reference');

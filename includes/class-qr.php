@@ -96,8 +96,13 @@ class AVBK_QR {
      * Same EPC069-12 payload, but to an arbitrary beneficiary — used for
      * reimbursements (see AVBK_Reimbursements), where the penningmeester
      * pays a member back rather than the other way round.
+     *
+     * $structured puts the remittance in the structured-reference field
+     * (10, max 35) instead of the free-text omschrijving (11), so a bank
+     * app fills in the betalingskenmerk rather than the mededeling. The
+     * EPC standard allows only one of the two.
      */
-    public static function epc_payload_to(string $iban, string $name, float $amount, string $remittance): ?string {
+    public static function epc_payload_to(string $iban, string $name, float $amount, string $remittance, bool $structured = false): ?string {
         $iban = trim($iban);
         $name = trim($name);
         if ($iban === '' || $name === '' || $amount <= 0) {
@@ -114,8 +119,8 @@ class AVBK_QR {
             str_replace(' ', '', strtoupper($iban)),
             'EUR' . number_format($amount, 2, '.', ''),
             '',                                          // purpose
-            '',                                          // structured remittance (unused)
-            mb_substr($remittance, 0, 140),
+            $structured ? mb_substr(str_replace(' ', '', $remittance), 0, 35) : '', // structured reference
+            $structured ? '' : mb_substr($remittance, 0, 140),                     // unstructured remittance
             '',                                          // beneficiary-to-originator info
         ];
         return implode("\n", $lines);
