@@ -77,6 +77,7 @@ class AVBK_Company_Payroll {
         if ($payment['state'] !== 'pending') {
             return null;
         }
-        return AVBK_QR::epc_payload_to($payment['iban'], $payment['name'], $payment['amount_cents'] / 100, $payment['reference']);
+        // The Belastingdienst's betalingskenmerk goes in the structured field, a salary's omschrijving in the free text.
+        return AVBK_QR::epc_payload_to($payment['iban'], $payment['name'], $payment['amount_cents'] / 100, $payment['reference'], ($payment['kind'] ?? '') === 'payroll_tax');
     }
 }
