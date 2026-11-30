@@ -64,7 +64,8 @@ throw new RuntimeException('Unknown payroll operation');
 
 def worker(config,operation,**extra):
     payload={'company_id':config['company_id'],'user_id':config['user_id'],'operation':operation,**extra}
-    command=['docker','compose','-f',config.get('compose_file','/opt/docker/scripts/docker-compose.yml'),'exec','-T',config.get('wpcli_service','wpcli-company'),'wp','eval',WORKER]
+    # wpcli-company is an on-demand service (profile "cli"): it has no running container to exec into.
+    command=['docker','compose','-f',config.get('compose_file','/opt/docker/scripts/docker-compose.yml'),'run','-T','--rm','--no-deps',config.get('wpcli_service','wpcli-company'),'wp','eval',WORKER]
     result=subprocess.run(command,input=json.dumps(payload),capture_output=True,text=True,timeout=120)
     if result.returncode:raise RuntimeError('WordPress payroll operation failed; inspect private log')
     return json.loads(result.stdout)
@@ -153,5 +154,6 @@ if __name__=='__main__':
             if globals().get('_active_config'):
                 worker(_active_config,'status',status={'last_check':dt.datetime.now(ZoneInfo('Europe/Amsterdam')).isoformat(),'mail_status':'needs_review','issues':['Automatische verwerking mislukt; controleer de laatste herinnering en bronbestanden.']})
         except Exception:pass
-        print('Payroll automation failed; private configuration and provider details withheld.',file=sys.stderr)
+        # Only the error type: messages from IMAP or WordPress may carry private details.
+        print(dt.datetime.now(ZoneInfo('Europe/Amsterdam')).isoformat(timespec='seconds')+' Payroll automation failed ('+type(error).__name__+'); private configuration and provider details withheld.',file=sys.stderr)
         sys.exit(1)
