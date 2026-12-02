@@ -180,6 +180,67 @@ function avbkSyncParentAmount(parentAmount, allSum, lastAllSum) {
     return lastAllSum;
 }
 
+const AVBK_SHARE_CACHE_NAME = 'avbk-shared-receipts-v1';
+const AVBK_SHARE_MIME_EXTENSIONS = {
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+    'image/webp': 'webp',
+    'image/heic': 'heic',
+    'image/heif': 'heif',
+    'application/pdf': 'pdf',
+};
+
+function avbkSharedFilename(rawName, mimeType, index) {
+    let decoded = '';
+    if (rawName) {
+        try {
+            decoded = decodeURIComponent(rawName);
+        } catch (error) {
+            decoded = String(rawName);
+        }
+    }
+    const clean = decoded.trim().replaceAll(/[/\\]/g, '_');
+    const ext = AVBK_SHARE_MIME_EXTENSIONS[String(mimeType || '').toLowerCase()] || '';
+    if (clean && /\.[a-z0-9]{2,5}$/i.test(clean)) {
+        return clean;
+    }
+    const base = clean || 'bonnetje-' + (index + 1);
+    return ext ? base + '.' + ext : base;
+}
+
+/** Reads and deletes one cached shared receipt entry, returning a File or null. */
+async function avbkTakeCachedReceipt(cache, req, index) {
+    const response = await cache.match(req);
+    await cache.delete(req);
+    if (!response) return null;
+    const blob = await response.blob();
+    if (!blob || blob.size === 0) return null;
+    const mime = blob.type || response.headers.get('Content-Type') || '';
+    const name = avbkSharedFilename(response.headers.get('X-AVBK-Filename'), mime, index);
+    return new File([blob], name, { type: mime });
+}
+
+/** Picks up receipt files placed in Cache Storage by the Web Share Target service worker. */
+async function avbkTakeSharedReceipts(cacheStorage) {
+    if (!cacheStorage || typeof cacheStorage.open !== 'function') {
+        return [];
+    }
+    try {
+        const cache = await cacheStorage.open(AVBK_SHARE_CACHE_NAME);
+        const requests = await cache.keys();
+        if (!requests.length) {
+            return [];
+        }
+        const items = await Promise.all(requests.map(function (req, index) {
+            return avbkTakeCachedReceipt(cache, req, index);
+        }));
+        return items.filter(Boolean);
+    } catch (error) {
+        // Cache Storage can fail in private browsing or restricted contexts; ignore so the form still loads.
+        return [];
+    }
+}
+
 document.addEventListener('DOMContentLoaded', function () {
     const fileInput = document.getElementById('avbk-receipt-input');
     const configEl = document.getElementById('avbk-reimbursement-config');
@@ -1374,5 +1435,24 @@ document.addEventListener('DOMContentLoaded', function () {
             draftDiscardBtn.addEventListener('click', discardDraft);
         }
         hydrateDraft();
+    }
+
+    if (window.caches !== undefined) {
+        avbkTakeSharedReceipts(window.caches).then(function (sharedFiles) {
+            if (sharedFiles.length) {
+                addFiles(sharedFiles);
+            }
+            try {
+                const current = new URL(window.location.href);
+                if (current.searchParams.has('avbk_shared')) {
+                    current.searchParams.delete('avbk_shared');
+                    window.history.replaceState(null, '', current.pathname + current.search + current.hash);
+                }
+            } catch (error) {
+                // Ignore history errors in restricted browser contexts.
+            }
+        }).catch(function () {
+            // avbkTakeSharedReceipts catches storage errors internally; guard against unexpected rejections.
+        });
     }
 });

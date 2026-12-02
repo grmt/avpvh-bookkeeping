@@ -18,6 +18,7 @@ const AVBK_MAIL_KINDS = [
     'photo_share'        => "Foto's delen",
     'treasurer_notice'   => 'Melding aan penningmeester',
     'document_request'   => 'Bon opvragen',
+    'receipt_inbox'      => 'Gemaild bonnetje',
 ];
 
 /**

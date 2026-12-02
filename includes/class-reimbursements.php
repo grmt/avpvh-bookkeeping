@@ -28,6 +28,12 @@ class AVBK_Reimbursements implements AVBK_Component {
         'application/pdf' => ['pdf'],
     ];
 
+    public const PAGE_PATH = '/leden/beheer/declareren/';
+
+    public static function page_url(): string {
+        return home_url(self::PAGE_PATH);
+    }
+
     public static function receipts_dir(): string {
         return defined('AVBK_RECEIPTS_DIR') ? rtrim(AVBK_RECEIPTS_DIR, '/\\') : WP_CONTENT_DIR . '/avbk-receipts';
     }
@@ -176,6 +182,11 @@ class AVBK_Reimbursements implements AVBK_Component {
         ?>
         <div class="avbk-reimbursement" id="declareren">
             <h2>Bonnetje declareren</h2>
+            <?php
+            $inbox_email = class_exists('AVBK_Receipt_Inbox') ? AVBK_Receipt_Inbox::address() : '';
+            if ($inbox_email !== '') : ?>
+                <p class="avbk-reimbursement-tip">Tip: je kunt een foto of pdf van een bonnetje ook mailen naar <a href="<?php echo esc_url('mailto:' . $inbox_email); ?>"><?php echo esc_html($inbox_email); ?></a> vanaf je bekende e-mailadres. Hij verschijnt dan vanzelf hier als concept.</p>
+            <?php endif; ?>
 
             <?php if (!empty($_GET['reimbursement_submitted'])) : ?>
                 <p class="avbk-reimbursement-notice">Je declaratie is verstuurd naar de penningmeester.</p>
@@ -913,8 +924,53 @@ class AVBK_Reimbursements implements AVBK_Component {
         ];
     }
 
+    /**
+     * Puts a receipt file that reached the site another way than the form
+     * (mailed in, see AVBK_Receipt_Inbox) into the member's draft
+     * declaration, read by OCR like a photo added in the form. The member
+     * still checks it and sends the declaration on the site.
+     *
+     * The file is moved into storage when it is added; otherwise it stays
+     * where it is, for the caller to remove.
+     *
+     * @return string 'added', 'duplicate' (declared or in the draft before) or 'invalid'
+     */
+    public static function add_file_to_draft(int $member_id, string $path, string $original_name): string {
+        $ext = self::validate_receipt_content($path, $original_name);
+        if ($ext === null) {
+            return 'invalid';
+        }
+        $read = self::extract_receipt_data($path, $member_id, null);
+        if ($read['duplicate']) {
+            return 'duplicate';
+        }
+        $known = AVBK_DB::get_known_ibans_for_member($member_id);
+        $draft_id = AVBK_DB::get_or_create_draft_reimbursement($member_id, (string) ($known[0]->iban ?? ''));
+        $hash = (string) hash_file('sha256', $path);
+        $stored = self::store_file($path, $ext);
+        if ($stored !== '') {
+            AVBK_DB::add_reimbursement_receipt($draft_id, [
+                'receipt_path' => $stored,
+                'receipt_hash' => $hash,
+                'description'  => '',
+                'date'         => $read['date'],
+                'store'        => (string) ($read['store'] ?? ''),
+                'amount'       => $read['amount'],
+                'ocr_amount'   => $read['amount'],
+                'ocr_date'     => $read['date'],
+                'ocr_store'    => (string) ($read['store'] ?? ''),
+            ]);
+        }
+        return $stored !== '' ? 'added' : 'invalid';
+    }
+
     /** Moves an already-validated temp upload into permanent storage under a random filename. */
     protected function store_receipt_file(string $tmp_path, string $validated_ext): string {
+        return self::store_file($tmp_path, $validated_ext);
+    }
+
+    /** store_receipt_file() for a validated file on disk; returns the stored name, or '' if moving failed. */
+    private static function store_file(string $tmp_path, string $validated_ext): string {
         self::ensure_receipts_dir_protected();
         $allowed_exts = [];
         foreach (self::ALLOWED_MIMES as $exts) {
@@ -924,8 +980,10 @@ class AVBK_Reimbursements implements AVBK_Component {
         $random_name = wp_generate_password(32, false, false) . '.' . $ext;
         // WP_Filesystem->move() (not move_uploaded_file(), which Plugin
         // Check forbids) does the actual move — the caller already
-        // verified is_uploaded_file() before we got here.
-        self::filesystem()->move($tmp_path, self::receipts_dir() . '/' . $random_name);
+        // verified the source file before we got here.
+        if (!self::filesystem()->move($tmp_path, self::receipts_dir() . '/' . $random_name)) {
+            return '';
+        }
         return $random_name;
     }
 
@@ -1397,7 +1455,7 @@ class AVBK_Reimbursements implements AVBK_Component {
                 <?php wp_nonce_field('avbk_reimbursement_seen'); ?>
                 <input type="hidden" name="action" value="avbk_reimbursement_seen">
                 <input type="hidden" name="redirect_url" value="<?php echo esc_url($page_url); ?>">
-                <a href="<?php echo esc_url(home_url('/leden/beheer/declareren/')); ?>">Bekijk je declaraties</a>
+                <a href="<?php echo esc_url(self::page_url()); ?>">Bekijk je declaraties</a>
                 <button type="submit" class="button button-small">Gezien</button>
             </form>
         </div>
@@ -1420,7 +1478,7 @@ class AVBK_Reimbursements implements AVBK_Component {
         if (!$is_own && !$pending) {
             return;
         }
-        $declare_url = home_url('/leden/beheer/declareren/');
+        $declare_url = self::page_url();
         $button_label = $draft ? 'Verder met concept →' : 'Bonnetje declareren →';
         ?>
         <section class="avbk-balance-reimbursements">

@@ -3,6 +3,12 @@
     margin: 1.5rem auto;
 }
 
+.avbk-reimbursement-tip {
+    margin: 0 0 1rem;
+    color: #555;
+    font-size: .92em;
+}
+
 .avbk-reimbursement label {
     font-weight: 600;
 }

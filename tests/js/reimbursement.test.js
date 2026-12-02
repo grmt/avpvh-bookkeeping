@@ -918,3 +918,78 @@ describe('pending declaration receipt table', () => {
         }
     });
 });
+
+describe('shared receipts from Web Share Target', () => {
+    it('picks up cached shared files on load, clears cache, strips query param, and runs OCR', async () => {
+        const stored = new Map([
+            [
+                'https://example.test/__avbk_shared_receipt__/1-0',
+                new Response(new Blob(['jpg-data'], { type: 'image/jpeg' }), {
+                    headers: { 'Content-Type': 'image/jpeg', 'X-AVBK-Filename': encodeURIComponent('foto') },
+                }),
+            ],
+        ]);
+        const deletedKeys = [];
+        vi.stubGlobal('caches', {
+            open: vi.fn(async () => ({
+                keys: async () => [...stored.keys()],
+                match: async (k) => stored.get(k),
+                delete: async (k) => { deletedKeys.push(k); return stored.delete(k); },
+            })),
+        });
+        window.history.replaceState(null, '', '/leden/beheer/declareren/?avbk_shared=1#declareren');
+
+        await load();
+        await settle();
+
+        expect(deletedKeys).toEqual(['https://example.test/__avbk_shared_receipt__/1-0']);
+        expect(rows()).toHaveLength(1);
+        expect(cell(rows()[0], '.avbk-dropzone-item-amount').value).toBe('11,80');
+        expect(window.location.search).toBe('');
+        expect(window.location.hash).toBe('#declareren');
+        const uploadedFile = fetch.mock.calls[0][1].body.get('receipt');
+        expect(uploadedFile.name).toBe('foto.jpg');
+    });
+
+    it('handles empty cache, storage failures, malformed filenames, and empty blobs gracefully', async () => {
+        vi.stubGlobal('caches', {});
+        await load();
+        await settle();
+        expect(rows()).toHaveLength(0);
+
+        vi.stubGlobal('caches', { open: vi.fn(async () => ({ keys: async () => [] })) });
+        await load();
+        await settle();
+        expect(rows()).toHaveLength(0);
+
+        vi.stubGlobal('caches', { open: vi.fn(async () => { throw new Error('blocked'); }) });
+        await load();
+        await settle();
+        expect(rows()).toHaveLength(0);
+
+        const stored = new Map([
+            ['https://example.test/__avbk_shared_receipt__/2-0', new Response('%PDF-1.4', {
+                headers: { 'Content-Type': 'application/pdf', 'X-AVBK-Filename': '%E0%A4%A' },
+            })],
+            ['https://example.test/__avbk_shared_receipt__/2-1', new Response('', {
+                headers: { 'Content-Type': 'image/jpeg' },
+            })],
+            ['https://example.test/__avbk_shared_receipt__/2-2', undefined],
+            ['https://example.test/__avbk_shared_receipt__/2-3', new Response('jpg-bytes', {
+                headers: { 'Content-Type': 'image/jpeg', 'X-AVBK-Filename': 'bonnetje.jpg' },
+            })],
+        ]);
+        vi.stubGlobal('caches', {
+            open: vi.fn(async () => ({
+                keys: async () => [...stored.keys()],
+                match: async (k) => stored.get(k),
+                delete: async (k) => stored.delete(k),
+            })),
+        });
+        await load();
+        await settle();
+        expect(rows()).toHaveLength(2);
+        expect(fetch.mock.calls[0][1].body.get('receipt').name).toBe('%E0%A4%A.pdf');
+        expect(fetch.mock.calls[1][1].body.get('receipt').name).toBe('bonnetje.jpg');
+    });
+});

@@ -99,6 +99,13 @@ function avbk_render_rates_settings_table(): void {
                 </td>
             </tr>
             <tr>
+                <th><label for="receipt_inbox_email">E-mailadres voor bonnetjes</label></th>
+                <td>
+                    <input type="email" id="receipt_inbox_email" name="receipt_inbox_email" class="regular-text" value="<?php echo esc_attr(get_option('avbk_receipt_inbox_email', '')); ?>" placeholder="declaraties@avphilipsvanhorne.nl">
+                    <p class="description">Optioneel. Leden kunnen foto's of pdf's van bonnetjes naar dit adres mailen; ze komen dan automatisch in hun concept-declaratie. Laat leeg om deze tip op het declaratieformulier te verbergen.</p>
+                </td>
+            </tr>
+            <tr>
                 <th><label for="payment_email_login_help">Inloguitleg in betaalmail</label></th>
                 <td>
                     <label><input type="checkbox" id="payment_email_login_help" name="payment_email_login_help" value="1" <?php checked((bool) get_option('avbk_payment_email_login_help', 1)); ?>> Voeg uitleg over wachtwoord, Google en Microsoft toe</label>
