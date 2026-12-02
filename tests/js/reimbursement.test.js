@@ -918,3 +918,36 @@ describe('pending declaration receipt table', () => {
         }
     });
 });
+
+describe('shared receipts from Web Share Target', () => {
+    it('picks up cached shared files on load, clears cache, strips query param, and runs OCR', async () => {
+        const stored = new Map([
+            [
+                'https://example.test/__avbk_shared_receipt__/1-0',
+                new Response(new Blob(['jpg-data'], { type: 'image/jpeg' }), {
+                    headers: { 'Content-Type': 'image/jpeg', 'X-AVBK-Filename': encodeURIComponent('foto') },
+                }),
+            ],
+        ]);
+        const deletedKeys = [];
+        vi.stubGlobal('caches', {
+            open: vi.fn(async () => ({
+                keys: async () => [...stored.keys()],
+                match: async (k) => stored.get(k),
+                delete: async (k) => { deletedKeys.push(k); return stored.delete(k); },
+            })),
+        });
+        window.history.replaceState(null, '', '/leden/beheer/declareren/?avbk_shared=1#declareren');
+
+        await load();
+        await settle();
+
+        expect(deletedKeys).toEqual(['https://example.test/__avbk_shared_receipt__/1-0']);
+        expect(rows()).toHaveLength(1);
+        expect(cell(rows()[0], '.avbk-dropzone-item-amount').value).toBe('11,80');
+        expect(window.location.search).toBe('');
+        expect(window.location.hash).toBe('#declareren');
+        const uploadedFile = fetch.mock.calls[0][1].body.get('receipt');
+        expect(uploadedFile.name).toBe('foto.jpg');
+    });
+});

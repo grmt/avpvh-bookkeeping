@@ -180,6 +180,63 @@ function avbkSyncParentAmount(parentAmount, allSum, lastAllSum) {
     return lastAllSum;
 }
 
+const AVBK_SHARE_CACHE_NAME = 'avbk-shared-receipts-v1';
+const AVBK_SHARE_MIME_EXTENSIONS = {
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+    'image/webp': 'webp',
+    'image/heic': 'heic',
+    'image/heif': 'heif',
+    'application/pdf': 'pdf',
+};
+
+function avbkSharedFilename(rawName, mimeType, index) {
+    let decoded = '';
+    if (rawName) {
+        try {
+            decoded = decodeURIComponent(rawName);
+        } catch (error) {
+            decoded = String(rawName);
+        }
+    }
+    const clean = decoded.trim().replaceAll(/[/\\]/g, '_');
+    const ext = AVBK_SHARE_MIME_EXTENSIONS[String(mimeType || '').toLowerCase()] || '';
+    if (clean && /\.[a-z0-9]{2,5}$/i.test(clean)) {
+        return clean;
+    }
+    const base = clean || 'bonnetje-' + (index + 1);
+    return ext ? base + '.' + ext : base;
+}
+
+/** Picks up receipt files placed in Cache Storage by the Web Share Target service worker. */
+async function avbkTakeSharedReceipts(cacheStorage) {
+    if (!cacheStorage || typeof cacheStorage.open !== 'function') {
+        return [];
+    }
+    try {
+        const cache = await cacheStorage.open(AVBK_SHARE_CACHE_NAME);
+        const requests = await cache.keys();
+        if (!requests.length) {
+            return [];
+        }
+        const files = [];
+        for (let i = 0; i < requests.length; i++) {
+            const req = requests[i];
+            const response = await cache.match(req);
+            await cache.delete(req);
+            if (!response) continue;
+            const blob = await response.blob();
+            if (!blob || blob.size === 0) continue;
+            const mime = blob.type || response.headers.get('Content-Type') || '';
+            const name = avbkSharedFilename(response.headers.get('X-AVBK-Filename'), mime, i);
+            files.push(new File([blob], name, { type: mime }));
+        }
+        return files;
+    } catch (error) {
+        return [];
+    }
+}
+
 document.addEventListener('DOMContentLoaded', function () {
     const fileInput = document.getElementById('avbk-receipt-input');
     const configEl = document.getElementById('avbk-reimbursement-config');
@@ -1374,5 +1431,22 @@ document.addEventListener('DOMContentLoaded', function () {
             draftDiscardBtn.addEventListener('click', discardDraft);
         }
         hydrateDraft();
+    }
+
+    if (typeof window.caches !== 'undefined') {
+        avbkTakeSharedReceipts(window.caches).then(function (sharedFiles) {
+            if (sharedFiles.length) {
+                addFiles(sharedFiles);
+            }
+            try {
+                const current = new URL(window.location.href);
+                if (current.searchParams.has('avbk_shared')) {
+                    current.searchParams.delete('avbk_shared');
+                    window.history.replaceState(null, '', current.pathname + current.search + current.hash);
+                }
+            } catch (error) {
+                // Ignore history errors in restricted browser contexts.
+            }
+        });
     }
 });
