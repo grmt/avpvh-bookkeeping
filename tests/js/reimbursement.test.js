@@ -952,6 +952,11 @@ describe('shared receipts from Web Share Target', () => {
     });
 
     it('handles empty cache, storage failures, malformed filenames, and empty blobs gracefully', async () => {
+        vi.stubGlobal('caches', {});
+        await load();
+        await settle();
+        expect(rows()).toHaveLength(0);
+
         vi.stubGlobal('caches', { open: vi.fn(async () => ({ keys: async () => [] })) });
         await load();
         await settle();
@@ -970,6 +975,9 @@ describe('shared receipts from Web Share Target', () => {
                 headers: { 'Content-Type': 'image/jpeg' },
             })],
             ['https://example.test/__avbk_shared_receipt__/2-2', undefined],
+            ['https://example.test/__avbk_shared_receipt__/2-3', new Response('jpg-bytes', {
+                headers: { 'Content-Type': 'image/jpeg', 'X-AVBK-Filename': 'bonnetje.jpg' },
+            })],
         ]);
         vi.stubGlobal('caches', {
             open: vi.fn(async () => ({
@@ -980,7 +988,8 @@ describe('shared receipts from Web Share Target', () => {
         });
         await load();
         await settle();
-        expect(rows()).toHaveLength(1);
+        expect(rows()).toHaveLength(2);
         expect(fetch.mock.calls[0][1].body.get('receipt').name).toBe('%E0%A4%A.pdf');
+        expect(fetch.mock.calls[1][1].body.get('receipt').name).toBe('bonnetje.jpg');
     });
 });

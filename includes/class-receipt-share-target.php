@@ -88,9 +88,6 @@ class AVBK_Receipt_Share_Target implements AVBK_Component {
 
     /** Normalizes the WordPress site icon into manifest icon entries with matching scheme. */
     private static function manifest_icons(): array {
-        if (!function_exists('get_site_icon_url')) {
-            return [];
-        }
         $scheme = (string) (wp_parse_url(home_url('/'), PHP_URL_SCHEME) ?: '');
         $icon_512 = self::normalize_icon_url((string) get_site_icon_url(512), $scheme);
         $icon_192 = self::normalize_icon_url((string) get_site_icon_url(192), $scheme);

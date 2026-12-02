@@ -63,7 +63,11 @@ function sanitize_text_field($v) { return trim((string) $v); }
 function wp_get_image_mime($file) { $info = @getimagesize($file); return $info['mime'] ?? false; }
 function wp_mkdir_p($dir) { return is_dir($dir) || mkdir($dir, 0777, true); }
 function wp_generate_password($len = 12) { return 'stored' . (++$GLOBALS['next_id']); }
+$GLOBALS['tempnam_fail'] = false;
 function wp_tempnam($prefix = '') {
+    if ($GLOBALS['tempnam_fail']) {
+        return false;
+    }
     $ext = pathinfo($prefix, PATHINFO_EXTENSION);
     $path = sys_get_temp_dir() . '/avbk-tmp-' . getmypid() . '-' . (++$GLOBALS['next_id']) . ($ext ? '.' . $ext : '.tmp');
     touch($path);
@@ -136,6 +140,7 @@ final class AVBK_DB {
         return array_values(array_filter($GLOBALS['receipts'], fn($r) => (int) $r->reimbursement_id === $reimbursement_id));
     }
     public static function get_reimbursements_for_member(int $member_id): array { return []; }
+    public static function get_unseen_reimbursement_decisions(int $member_id): array { return $GLOBALS['unseen_decisions'] ?? []; }
     public static function mark_reimbursement_decisions_seen(int $member_id): void {}
     public static function find_duplicate_receipt(int $member_id, string $receipt_hash, ?string $ocr_date, ?string $ocr_store): ?object {
         return in_array($receipt_hash, $GLOBALS['duplicate_hashes'], true) ? (object) ['id' => 1] : null;
@@ -303,6 +308,20 @@ assert_true(str_contains($body_dup_one_inv, '1 andere bijlage kon niet'), 'singu
 AVBK_Receipt_Inbox::save_status(['last_check' => '2026-12-02T11:00:00+01:00', 'messages_processed' => 3, 'receipts_added' => 2, 'issues' => ['test issue']]);
 $saved_status = get_option(AVBK_Receipt_Inbox::STATUS_OPTION);
 assert_true($saved_status['messages_processed'] === 3 && $saved_status['receipts_added'] === 2 && $saved_status['issues'] === ['test issue'], 'save_status persists sanitized run summary');
+
+// wp_tempnam failure counts as invalid
+$GLOBALS['tempnam_fail'] = true;
+$GLOBALS['mails'] = [];
+$tmp_fail = AVBK_Receipt_Inbox::ingest_email('anna@example.test', [['filename' => 'bon.pdf', 'data' => '%PDF-1.4 x']]);
+$GLOBALS['tempnam_fail'] = false;
+assert_true($tmp_fail['invalid'] === 1, 'tempnam failure treated as invalid');
+
+// Member decision notice uses page_url()
+$GLOBALS['unseen_decisions'] = [(object) ['status' => 'paid', 'amount' => 14.5, 'description' => 'Bakkerij']];
+ob_start();
+AVBK_Reimbursements::render_member_notices($GLOBALS['members_by_email']['anna@example.test'], $GLOBALS['members_by_email']['anna@example.test'], 'https://example.test/profiel/');
+$notice_html = ob_get_clean();
+assert_true(str_contains($notice_html, '/leden/beheer/declareren/'), 'member notice links to declaration page');
 
 // Known member with no attachments
 $GLOBALS['mails'] = [];
