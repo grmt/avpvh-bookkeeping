@@ -135,7 +135,8 @@ class AVBK_Receipt_Share_Target implements AVBK_Component {
         }
         echo '<link rel="manifest" href="' . esc_url(self::manifest_url())
             . '" data-avbk-sw="' . esc_url(self::sw_url())
-            . '" data-avbk-scope="' . esc_attr(self::scope()) . '">' . "\n";
+            . '" data-avbk-scope="' . esc_attr(self::scope())
+            . '" data-avbk-share-page="' . esc_url(AVBK_Reimbursements::page_url()) . '">' . "\n";
     }
 
     public function enqueue_assets(): void {

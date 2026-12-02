@@ -263,7 +263,7 @@ assert_true(count($GLOBALS['enqueued_scripts']) === 1 && $GLOBALS['enqueued_scri
 ob_start();
 $target->render_manifest_link();
 $link_html = ob_get_clean();
-assert_true(str_contains($link_html, 'rel="manifest"') && str_contains($link_html, 'avbk_receipt_manifest=1') && str_contains($link_html, 'avbk_receipt_sw=1'), 'manifest link emits manifest and sw URLs');
+assert_true(str_contains($link_html, 'rel="manifest"') && str_contains($link_html, 'avbk_receipt_manifest=1') && str_contains($link_html, 'avbk_receipt_sw=1') && str_contains($link_html, 'data-avbk-share-page="https://example.test/leden/beheer/declareren/"'), 'manifest link emits manifest, sw and share page URLs');
 
 $GLOBALS['query_vars'] = [];
 $target->handle_endpoints();
@@ -375,6 +375,10 @@ assert_true($inv_only['invalid'] === 1 && count($GLOBALS['mails']) === 1 && str_
 
 // Declaration form tip visibility depends on option
 $reimb = new AVBK_Reimbursements();
+$allowed_ajax = $reimb->allow_frontend_ajax_actions(['existing']);
+assert_true(in_array('avbk_draft_add_receipt', $allowed_ajax, true) && in_array('existing', $allowed_ajax, true), 'member draft receipt AJAX actions allowed on 1FA sessions');
+$allowed_post = $reimb->allow_frontend_admin_post_actions(['existing']);
+assert_true(in_array('avbk_submit_reimbursement', $allowed_post, true) && !in_array('avbk_mark_reimbursement_paid', $allowed_post, true), 'member declaration admin-post actions allowed on 1FA while payout stays 2FA-only');
 $GLOBALS['options'][AVBK_Receipt_Inbox::ADDRESS_OPTION] = '';
 assert_true(!str_contains($reimb->render(), 'avbk-reimbursement-tip'), 'tip hidden when inbox email is not configured');
 $GLOBALS['options'][AVBK_Receipt_Inbox::ADDRESS_OPTION] = 'declaraties@example.test';

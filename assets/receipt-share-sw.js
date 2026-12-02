@@ -36,7 +36,8 @@ function avbkSharePath(location) {
 }
 
 function avbkIsShareRequest(request, location) {
-    if (request.method !== 'POST' || request.mode !== 'navigate' || request.destination !== 'document') {
+    const destOk = request.destination === 'document' || request.destination === '';
+    if (request.method !== 'POST' || request.mode !== 'navigate' || !destOk) {
         return false;
     }
     const url = new URL(request.url);

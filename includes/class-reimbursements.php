@@ -31,6 +31,33 @@ class AVBK_Reimbursements implements AVBK_Component {
 
     public const PAGE_PATH = '/leden/beheer/declareren/';
 
+    /** Member-facing declaration AJAX actions allowed on 1FA sessions (never admin review/payout actions). */
+    private const FRONTEND_AJAX_ACTIONS = [
+        'avbk_ocr_receipt',
+        'avbk_ocr_region',
+        'avbk_draft_ensure',
+        'avbk_draft_add_receipt',
+        'avbk_draft_add_manual',
+        'avbk_draft_retry_receipt',
+        'avbk_draft_save_receipt',
+        'avbk_draft_save',
+        'avbk_draft_remove_receipt',
+        'avbk_draft_discard',
+        'avbk_member_update_receipt',
+        'avbk_member_attach_receipt_photo',
+    ];
+
+    /** Member-facing declaration admin-post actions allowed on 1FA sessions. */
+    private const FRONTEND_ADMIN_POST_ACTIONS = [
+        'avbk_submit_reimbursement',
+        'avbk_member_update_reimbursement',
+        'avbk_withdraw_reimbursement',
+        'avbk_member_add_receipt',
+        'avbk_member_remove_receipt',
+        'avbk_view_receipt',
+        'avbk_reimbursement_seen',
+    ];
+
     public static function page_url(): string {
         return home_url(self::PAGE_PATH);
     }
@@ -115,6 +142,18 @@ class AVBK_Reimbursements implements AVBK_Component {
         add_action('admin_post_avbk_reject_reimbursement', [$this, 'handle_reject']);
         add_action('admin_post_avbk_view_receipt', [$this, 'handle_view_receipt']);
         add_action('admin_post_avbk_reimbursement_seen', [$this, 'handle_seen']);
+        add_filter('avpvh_mbrs_2fa_frontend_ajax_actions', [$this, 'allow_frontend_ajax_actions']);
+        add_filter('avpvh_mbrs_2fa_frontend_admin_post_actions', [$this, 'allow_frontend_admin_post_actions']);
+    }
+
+    /** @param string[] $actions @return string[] */
+    public function allow_frontend_ajax_actions(array $actions): array {
+        return array_values(array_unique(array_merge($actions, self::FRONTEND_AJAX_ACTIONS)));
+    }
+
+    /** @param string[] $actions @return string[] */
+    public function allow_frontend_admin_post_actions(array $actions): array {
+        return array_values(array_unique(array_merge($actions, self::FRONTEND_ADMIN_POST_ACTIONS)));
     }
 
     private function can_manage(): bool {
@@ -1555,7 +1594,8 @@ class AVBK_Reimbursements implements AVBK_Component {
 
         $member = is_user_logged_in() ? avpvh_get_member_by_wp_user(get_current_user_id()) : null;
         $is_owner = $member && (int) $member->id === (int) $reimbursement->member_id;
-        if (!$is_owner && !$this->can_manage()) {
+        $can_manage_now = $this->can_manage() && (!class_exists('AVPVH_Access') || AVPVH_Access::current_session_has_2fa());
+        if (!$is_owner && !$can_manage_now) {
             wp_die('Geen toegang.', 'Fout', ['response' => 403]);
         }
 
