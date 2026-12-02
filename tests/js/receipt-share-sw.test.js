@@ -125,6 +125,33 @@ describe('receipt share target service worker', () => {
         const response = await responsePromise;
         expect(response.status).toBe(303);
     });
+
+    it('derives the share path from the worker location for subdirectory installs', async () => {
+        for (const pathname of ['/club/', '/club/index.php']) {
+            listeners = {};
+            vi.stubGlobal('self', {
+                location: { origin: 'https://example.test', pathname },
+                skipWaiting,
+                clients: { claim },
+                addEventListener: vi.fn((type, handler) => { listeners[type] = handler; }),
+            });
+            vi.resetModules();
+            await import('../../assets/receipt-share-sw.js');
+
+            const fd = new FormData();
+            const respondWith = vi.fn();
+            // Root path should not match under a /club/ install.
+            listeners.fetch({ request: shareRequest(fd), respondWith });
+            expect(respondWith).not.toHaveBeenCalled();
+
+            // Subdirectory path matches.
+            listeners.fetch({
+                request: shareRequest(fd, { url: 'https://example.test/club/leden/beheer/declareren/?avbk_share_target=1' }),
+                respondWith,
+            });
+            expect(respondWith).toHaveBeenCalledTimes(1);
+        }
+    });
 });
 
 describe('receipt share worker registration', () => {
