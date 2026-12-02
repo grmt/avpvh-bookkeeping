@@ -246,8 +246,19 @@ $target->register();
 assert_true(in_array('query_vars', $GLOBALS['filters'], true) && in_array('template_redirect', $GLOBALS['actions'], true), 'register() hooks query_vars and template_redirect');
 $qvars = $target->register_query_vars(['existing']);
 assert_true(count($qvars) === 4 && in_array(AVBK_Receipt_Share_Target::MANIFEST_QUERY_VAR, $qvars, true), 'register_query_vars() appends all three query vars');
+
+// Anonymous visitors do not get the manifest link or service worker script
+$GLOBALS['logged_in'] = false;
+$GLOBALS['enqueued_scripts'] = [];
+ob_start();
+$target->render_manifest_link();
+assert_true(ob_get_clean() === '', 'anonymous visitor gets no manifest link');
 $target->enqueue_assets();
-assert_true(count($GLOBALS['enqueued_scripts']) === 1 && $GLOBALS['enqueued_scripts'][0][0] === 'avbk-receipt-share-register', 'enqueue_assets() enqueues register script');
+assert_true($GLOBALS['enqueued_scripts'] === [], 'anonymous visitor does not register service worker');
+
+$GLOBALS['logged_in'] = true;
+$target->enqueue_assets();
+assert_true(count($GLOBALS['enqueued_scripts']) === 1 && $GLOBALS['enqueued_scripts'][0][0] === 'avbk-receipt-share-register', 'enqueue_assets() enqueues register script for logged-in members');
 
 ob_start();
 $target->render_manifest_link();
@@ -263,7 +274,7 @@ $GLOBALS['headers'] = [];
 ob_start();
 $target->handle_endpoints();
 $manifest_body = ob_get_clean();
-assert_true($target->terminated && in_array('Content-Type: application/manifest+json; charset=utf-8', $GLOBALS['headers'], true), 'manifest endpoint sets content type');
+assert_true($target->terminated && in_array('Content-Type: application/manifest+json; charset=utf-8', $GLOBALS['headers'], true) && in_array('X-Content-Type-Options: nosniff', $GLOBALS['headers'], true), 'manifest endpoint sets content type and nosniff');
 assert_true(json_decode($manifest_body, true)['display'] === 'standalone', 'manifest endpoint outputs valid JSON');
 
 $target->terminated = false;
@@ -272,7 +283,7 @@ $GLOBALS['headers'] = [];
 ob_start();
 $target->handle_endpoints();
 $sw_body = ob_get_clean();
-assert_true($target->terminated && in_array('Service-Worker-Allowed: /', $GLOBALS['headers'], true), 'SW endpoint sends Service-Worker-Allowed');
+assert_true($target->terminated && in_array('Service-Worker-Allowed: /', $GLOBALS['headers'], true) && in_array('X-Content-Type-Options: nosniff', $GLOBALS['headers'], true), 'SW endpoint sends Service-Worker-Allowed and nosniff');
 assert_true(str_contains($sw_body, 'avbk-shared-receipts-v1'), 'SW endpoint serves receipt-share-sw.js');
 
 $target->terminated = false;
@@ -305,14 +316,28 @@ assert_true($GLOBALS['mail_log'][0]['kind'] === 'receipt_inbox', 'confirmation e
 assert_true(str_contains($GLOBALS['mails'][0]['body'], 'Hallo Anna,') && str_contains($GLOBALS['mails'][0]['body'], '1 bonnetje in je concept-declaratie') && str_contains($GLOBALS['mails'][0]['body'], 'overgeslagen') && str_contains($GLOBALS['mails'][0]['body'], '2 bijlagen konden niet worden verwerkt'), 'confirmation email mentions added, duplicate and invalid');
 
 // Plural reply wording and nameless greeting
-[$sub_plural, $body_plural] = AVBK_Receipt_Inbox::format_member_reply((object) ['first_name' => ''], ['added' => 2, 'duplicate' => 2, 'invalid' => 1]);
-assert_true($sub_plural === 'Bonnetjes ontvangen als concept' && str_contains($body_plural, "Hallo,\n") && str_contains($body_plural, '2 bonnetjes') && str_contains($body_plural, '2 bijlagen zijn overgeslagen') && str_contains($body_plural, '1 bijlage kon niet'), 'plural added reply formats cleanly');
+[$sub_plural, $body_plural] = AVBK_Receipt_Inbox::format_member_reply((object) ['first_name' => ''], ['added' => 2, 'duplicate' => 2, 'invalid' => 1, 'oversized' => 1]);
+assert_true($sub_plural === 'Bonnetjes ontvangen als concept' && str_contains($body_plural, "Hallo,\n") && str_contains($body_plural, '2 bonnetjes') && str_contains($body_plural, '2 bijlagen zijn overgeslagen') && str_contains($body_plural, '1 bijlage was te groot') && str_contains($body_plural, '1 bijlage kon niet'), 'plural added reply formats cleanly');
 
-[$sub_dup_pl, $body_dup_pl] = AVBK_Receipt_Inbox::format_member_reply((object) ['first_name' => 'Bram'], ['added' => 0, 'duplicate' => 2, 'invalid' => 2]);
-assert_true($sub_dup_pl === 'Bonnetje al eerder ontvangen' && str_contains($body_dup_pl, 'De 2 bonnetjes') && str_contains($body_dup_pl, '2 andere bijlagen'), 'plural duplicate + invalid reply formats cleanly');
+[$sub_dup_pl, $body_dup_pl] = AVBK_Receipt_Inbox::format_member_reply((object) ['first_name' => 'Bram'], ['added' => 0, 'duplicate' => 2, 'invalid' => 2, 'oversized' => 2]);
+assert_true($sub_dup_pl === 'Bonnetje al eerder ontvangen' && str_contains($body_dup_pl, 'De 2 bonnetjes') && str_contains($body_dup_pl, '2 andere bijlagen waren te groot') && str_contains($body_dup_pl, '2 andere bijlagen'), 'plural duplicate + oversized + invalid reply formats cleanly');
 
-[$sub_dup_one_inv, $body_dup_one_inv] = AVBK_Receipt_Inbox::format_member_reply((object) ['first_name' => 'Bram'], ['added' => 0, 'duplicate' => 1, 'invalid' => 1]);
+[$sub_dup_one_inv, $body_dup_one_inv] = AVBK_Receipt_Inbox::format_member_reply((object) ['first_name' => 'Bram'], ['added' => 0, 'duplicate' => 1, 'invalid' => 1, 'oversized' => 0]);
 assert_true(str_contains($body_dup_one_inv, '1 andere bijlage kon niet'), 'singular duplicate + invalid reply formats cleanly');
+
+// Oversized-only mail reports size limit instead of "no attachment"
+$GLOBALS['mails'] = [];
+$over_only = AVBK_Receipt_Inbox::ingest_from_cli(['sender' => 'anna@example.test', 'attachments' => [], 'oversized' => 1]);
+assert_true($over_only['status'] === 'processed' && $over_only['oversized'] === 1 && str_contains($GLOBALS['mails'][0]['subject'], 'te groot'), 'oversized-only email gets size-limit reply');
+
+// Mixed oversized + invalid reply
+[$sub_mix_rej, $body_mix_rej] = AVBK_Receipt_Inbox::format_member_reply((object) ['first_name' => 'Bram'], ['added' => 0, 'duplicate' => 0, 'invalid' => 1, 'oversized' => 1]);
+assert_true($sub_mix_rej === 'Bijlage niet verwerkt als bonnetje' && str_contains($body_mix_rej, '1 bijlage was te groot') && str_contains($body_mix_rej, '1 bijlage kon niet'), 'mixed oversized and invalid rejected reply formats cleanly');
+
+// Direct oversized buffer in ingest_email counted as oversized
+$GLOBALS['mails'] = [];
+$big_res = AVBK_Receipt_Inbox::ingest_email('anna@example.test', [['filename' => 'huge.pdf', 'data' => str_repeat('x', AVBK_Reimbursements::MAX_BYTES + 1)]]);
+assert_true($big_res['oversized'] === 1 && $big_res['added'] === 0, 'buffer exceeding MAX_BYTES is counted as oversized');
 
 // Status persistence
 AVBK_Receipt_Inbox::save_status(['last_check' => '2026-12-02T11:00:00+01:00', 'messages_processed' => 3, 'receipts_added' => 2, 'issues' => ['test issue']]);

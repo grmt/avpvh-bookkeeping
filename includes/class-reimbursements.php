@@ -19,6 +19,7 @@ class AVBK_Reimbursements implements AVBK_Component {
 
     public const MAX_BYTES = 25 * 1024 * 1024;
     private const INVALID_FILE_ERROR = 'Ongeldig bestand';
+    // Canonical allowlist; keep bin/process-receipt-mail.py, assets/receipt-share-sw.js, and assets/reimbursement.js in sync.
     public const ALLOWED_MIMES = [
         'image/jpeg'      => ['jpg', 'jpeg'],
         'image/png'       => ['png'],
@@ -863,10 +864,11 @@ class AVBK_Reimbursements implements AVBK_Component {
         if ($read['duplicate']) {
             wp_send_json_success(['duplicate' => true]);
         }
+        $hash = (string) hash_file('sha256', $tmp_path);
         $stored = $this->store_receipt_file($tmp_path, $ext);
         AVBK_DB::attach_member_receipt_photo($reimbursement_id, $receipt_id, (int) $member->id, [
             'receipt_path' => $stored,
-            'receipt_hash' => (string) hash_file('sha256', $tmp_path),
+            'receipt_hash' => $hash,
             'ocr_amount'   => $read['amount'],
             'ocr_date'     => $read['date'],
             'ocr_store'    => (string) ($read['store'] ?? ''),
@@ -1323,10 +1325,11 @@ class AVBK_Reimbursements implements AVBK_Component {
             wp_safe_redirect(add_query_arg('reimbursement_duplicate', '1', $redirect_url) . '#declareren');
             return;
         }
+        $hash = (string) hash_file('sha256', $tmp_path);
         $random_name = $this->store_receipt_file($tmp_path, $ext);
         AVBK_DB::add_reimbursement_receipt($id, [
             'receipt_path' => $random_name,
-            'receipt_hash' => (string) hash_file('sha256', $tmp_path),
+            'receipt_hash' => $hash,
             'description'  => sanitize_text_field(wp_unslash($_POST['description'] ?? '')),
             'date'         => $read['date'],
             'store'        => (string) ($read['store'] ?? ''),

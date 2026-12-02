@@ -180,7 +180,9 @@ function avbkSyncParentAmount(parentAmount, allSum, lastAllSum) {
     return lastAllSum;
 }
 
+// Canonical allowlist lives in AVBK_Reimbursements::ALLOWED_MIMES (includes/class-reimbursements.php).
 const AVBK_SHARE_CACHE_NAME = 'avbk-shared-receipts-v1';
+const AVBK_SHARE_TTL_MS = 20 * 60 * 1000;
 const AVBK_SHARE_MIME_EXTENSIONS = {
     'image/jpeg': 'jpg',
     'image/png': 'png',
@@ -189,6 +191,7 @@ const AVBK_SHARE_MIME_EXTENSIONS = {
     'image/heif': 'heif',
     'application/pdf': 'pdf',
 };
+const AVBK_SHARE_ALLOWED_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'pdf']);
 
 function avbkSharedFilename(rawName, mimeType, index) {
     let decoded = '';
@@ -200,20 +203,31 @@ function avbkSharedFilename(rawName, mimeType, index) {
         }
     }
     const clean = decoded.trim().replaceAll(/[/\\]/g, '_');
-    const ext = AVBK_SHARE_MIME_EXTENSIONS[String(mimeType || '').toLowerCase()] || '';
-    if (clean && /\.[a-z0-9]{2,5}$/i.test(clean)) {
+    const match = /\.([a-z0-9]{1,8})$/i.exec(clean);
+    if (match && AVBK_SHARE_ALLOWED_EXTENSIONS.has(match[1].toLowerCase())) {
         return clean;
     }
-    const base = clean || 'bonnetje-' + (index + 1);
+    const ext = AVBK_SHARE_MIME_EXTENSIONS[String(mimeType || '').toLowerCase()] || '';
+    const stem = match ? clean.slice(0, -match[0].length) : clean;
+    const base = stem || 'bonnetje-' + (index + 1);
     return ext ? base + '.' + ext : base;
 }
 
-/** Reads and deletes one cached shared receipt entry, returning a File or null. */
+function avbkShareIsFresh(response) {
+    const sharedAt = Number(response.headers.get('X-AVBK-Shared-At') || '0');
+    const age = Date.now() - sharedAt;
+    return Boolean(sharedAt) && age <= AVBK_SHARE_TTL_MS && age >= -5 * 60 * 1000;
+}
+
+/** Reads and then deletes one cached shared receipt entry, enforcing TTL. */
 async function avbkTakeCachedReceipt(cache, req, index) {
     const response = await cache.match(req);
-    await cache.delete(req);
-    if (!response) return null;
+    if (!response || !avbkShareIsFresh(response)) {
+        await cache.delete(req);
+        return null;
+    }
     const blob = await response.blob();
+    await cache.delete(req);
     if (!blob || blob.size === 0) return null;
     const mime = blob.type || response.headers.get('Content-Type') || '';
     const name = avbkSharedFilename(response.headers.get('X-AVBK-Filename'), mime, index);

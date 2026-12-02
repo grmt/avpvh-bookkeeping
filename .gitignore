@@ -8,4 +8,7 @@
 /.phpunit.cache/
 /coverage.xml
 /node_modules/
+/coverage/
 /coverage-js/
+__pycache__/
+*.pyc
