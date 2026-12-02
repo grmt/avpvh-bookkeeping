@@ -34,7 +34,8 @@ function avbkIsShareRequest(request, origin) {
         return false;
     }
     const url = new URL(request.url);
-    if (url.origin !== origin || url.pathname.replace(/\/+$/, '') !== AVBK_SHARE_PATH || url.searchParams.get('avbk_share_target') !== '1') {
+    const pathOk = url.pathname === AVBK_SHARE_PATH || url.pathname === AVBK_SHARE_PATH + '/';
+    if (url.origin !== origin || !pathOk || url.searchParams.get('avbk_share_target') !== '1') {
         return false;
     }
     if (request.referrer) {
