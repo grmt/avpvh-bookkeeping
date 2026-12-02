@@ -1,6 +1,20 @@
 <?php
 /** Tests for AVBK_Reimbursements::add_file_to_draft, AVBK_Receipt_Share_Target, and AVBK_Receipt_Inbox. Fictional data only. */
-define('ABSPATH', __DIR__ . '/');
+$avbk_test_root = sys_get_temp_dir() . '/avbk-share-inbox-wp-' . getmypid();
+mkdir($avbk_test_root . '/wp-admin/includes', 0700, true);
+file_put_contents($avbk_test_root . '/wp-admin/includes/file.php', <<<'PHP'
+<?php
+function wp_tempnam($prefix = '') {
+    if (!empty($GLOBALS['tempnam_fail'])) {
+        return false;
+    }
+    $ext = pathinfo($prefix, PATHINFO_EXTENSION);
+    $path = sys_get_temp_dir() . '/avbk-tmp-' . getmypid() . '-' . (++$GLOBALS['next_id']) . ($ext ? '.' . $ext : '.tmp');
+    touch($path);
+    return $path;
+}
+PHP);
+define('ABSPATH', $avbk_test_root . '/');
 define('AVBK_PLUGIN_DIR', dirname(__DIR__) . '/');
 define('AVBK_PLUGIN_URL', 'https://example.test/wp-content/plugins/avpvh-bookkeeping/');
 define('AVBK_RECEIPTS_DIR', sys_get_temp_dir() . '/avbk-share-inbox-test-' . getmypid());
@@ -64,15 +78,6 @@ function wp_get_image_mime($file) { $info = @getimagesize($file); return $info['
 function wp_mkdir_p($dir) { return is_dir($dir) || mkdir($dir, 0777, true); }
 function wp_generate_password($len = 12) { return 'stored' . (++$GLOBALS['next_id']); }
 $GLOBALS['tempnam_fail'] = false;
-function wp_tempnam($prefix = '') {
-    if ($GLOBALS['tempnam_fail']) {
-        return false;
-    }
-    $ext = pathinfo($prefix, PATHINFO_EXTENSION);
-    $path = sys_get_temp_dir() . '/avbk-tmp-' . getmypid() . '-' . (++$GLOBALS['next_id']) . ($ext ? '.' . $ext : '.tmp');
-    touch($path);
-    return $path;
-}
 function wp_delete_file($file) { if (file_exists($file)) unlink($file); }
 function wp_mail($to, $subject, $body, $headers = []) { $GLOBALS['mails'][] = compact('to', 'subject', 'body'); return true; }
 $GLOBALS['actions'] = [];
@@ -351,11 +356,15 @@ $GLOBALS['options'][AVBK_Receipt_Inbox::ADDRESS_OPTION] = 'declaraties@example.t
 $rendered = $reimb->render();
 assert_true(str_contains($rendered, 'avbk-reimbursement-tip') && str_contains($rendered, 'declaraties@example.test'), 'tip shown when inbox email is configured');
 
-// Clean up temp receipts dir
+// Clean up temp receipts dir and fake ABSPATH
 foreach (glob(AVBK_RECEIPTS_DIR . '/*') ?: [] as $f) {
     @unlink($f);
 }
 @unlink(AVBK_RECEIPTS_DIR . '/.htaccess');
 @rmdir(AVBK_RECEIPTS_DIR);
+@unlink($avbk_test_root . '/wp-admin/includes/file.php');
+@rmdir($avbk_test_root . '/wp-admin/includes');
+@rmdir($avbk_test_root . '/wp-admin');
+@rmdir($avbk_test_root);
 
 echo "OK\n";
