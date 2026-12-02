@@ -23,6 +23,22 @@ function update_option(string $name, $value, $autoload = null): bool { $GLOBALS[
 function wp_next_scheduled(string $hook) { return time() + 3600; }
 function wp_schedule_event(int $ts, string $rec, string $hook): bool { return true; }
 function wp_clear_scheduled_hook(string $hook): void {}
+function checked($checked, $current = true, $display = true): string {
+    $res = (string) $checked === (string) $current ? 'checked="checked"' : '';
+    if ($display) echo $res;
+    return $res;
+}
+function esc_attr($v): string { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); }
+function esc_textarea($v): string { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); }
+function sanitize_email($email): string { return filter_var(trim((string) $email), FILTER_SANITIZE_EMAIL) ?: ''; }
+function sanitize_text_field($v): string { return trim((string) $v); }
+function sanitize_textarea_field($v): string { return trim((string) $v); }
+function wp_unslash($v) { return $v; }
+function check_admin_referer($action): bool { return true; }
+function current_user_can($cap): bool { return true; }
+function admin_url($path = ''): string { return 'https://example.test/wp-admin/' . $path; }
+function add_query_arg($args, $url): string { return $url . '?' . http_build_query($args); }
+function wp_safe_redirect($url): void { throw new RuntimeException('redirect:' . $url); }
 
 final class AVPVH_DB {}
 final class AVPVH_Roles {}
@@ -60,6 +76,32 @@ try {
     exit(1);
 } catch (AVBK_Import_Exception $e) {
     // Expected outside WP-CLI.
+}
+
+// Settings input escapes evil values on render and sanitizes on save.
+require_once dirname(__DIR__) . '/admin/rates.php';
+$GLOBALS['options']['avbk_receipt_inbox_email'] = 'evil"><script>alert(1)</script>@example.test';
+ob_start();
+avbk_render_rates_settings_table();
+$settings_html = ob_get_clean();
+if (!str_contains($settings_html, 'name="receipt_inbox_email"') || str_contains($settings_html, '<script>alert(1)</script>')) {
+    echo "FAIL: receipt_inbox_email input did not escape evil value\n";
+    exit(1);
+}
+
+$_POST = [
+    'receipt_inbox_email' => '"><script>alert(1)</script>',
+];
+try {
+    (new AVBK_Admin())->handle_save_settings();
+} catch (RuntimeException $e) {
+    if (!str_starts_with($e->getMessage(), 'redirect:')) {
+        throw $e;
+    }
+}
+if (str_contains((string) get_option('avbk_receipt_inbox_email'), '<') || str_contains((string) get_option('avbk_receipt_inbox_email'), '"')) {
+    echo "FAIL: handle_save_settings did not sanitize evil receipt_inbox_email\n";
+    exit(1);
 }
 
 echo "PASS: association bootstrap loads and registers all components\n";
