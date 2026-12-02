@@ -1,4 +1,4 @@
-// Service worker for Web Share Target receipt sharing.
+// Service worker and registration script for Web Share Target receipt sharing.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 function memoryCaches() {
@@ -47,6 +47,18 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
+function shareRequest(formData, overrides = {}) {
+    return {
+        method: 'POST',
+        mode: 'navigate',
+        destination: 'document',
+        referrer: '',
+        url: 'https://example.test/leden/beheer/declareren/?avbk_share_target=1',
+        formData: async () => formData,
+        ...overrides,
+    };
+}
+
 describe('receipt share target service worker', () => {
     it('activates immediately via skipWaiting and clients.claim', () => {
         listeners.install();
@@ -58,20 +70,17 @@ describe('receipt share target service worker', () => {
         expect(waitUntil).toHaveBeenCalledTimes(1);
     });
 
-    it('caches shared receipt files and redirects 303 to the declaration form', async () => {
+    it('caches valid shared receipt files with timestamp, normalizes extensions, and skips disallowed types', async () => {
         const fd = new FormData();
         fd.append('receipt', new File(['jpg-bytes'], 'bon.jpg', { type: 'image/jpeg' }));
         fd.append('receipt', new File(['pdf-bytes'], 'document', { type: 'application/pdf' }));
+        fd.append('receipt', new File(['jpg-tmp'], 'photo.tmp', { type: 'image/jpeg' }));
+        fd.append('receipt', new File(['<html></html>'], 'evil.html', { type: 'text/html' }));
         fd.append('receipt', new File([], 'leeg.jpg', { type: 'image/jpeg' }));
 
-        const request = {
-            method: 'POST',
-            url: 'https://example.test/leden/beheer/declareren/?avbk_share_target=1',
-            formData: async () => fd,
-        };
         let responsePromise;
         listeners.fetch({
-            request,
+            request: shareRequest(fd),
             respondWith: (p) => { responsePromise = p; },
         });
 
@@ -81,18 +90,27 @@ describe('receipt share target service worker', () => {
         expect(response.headers.get('location')).toBe('https://example.test/leden/beheer/declareren/?avbk_shared=1');
 
         const bucket = cacheApi.stores.get('avbk-shared-receipts-v1');
-        expect(bucket.size).toBe(2);
+        expect(bucket.size).toBe(3);
         const saved = [...bucket.values()];
-        expect(decodeURIComponent(saved[0].headers.get('X-AVBK-Filename'))).toBe('bon.jpg');
-        expect(decodeURIComponent(saved[1].headers.get('X-AVBK-Filename'))).toBe('document.pdf');
+        expect(saved.map((r) => decodeURIComponent(r.headers.get('X-AVBK-Filename')))).toEqual(['bon.jpg', 'document.pdf', 'photo.jpg']);
+        expect(Number(saved[0].headers.get('X-AVBK-Shared-At'))).toBeGreaterThan(0);
     });
 
-    it('ignores normal GET, non-share POST, and cross-origin POST requests', () => {
+    it('rejects non-navigation, wrong-path, cross-origin, and cross-site referrer POST requests', () => {
         const respondWith = vi.fn();
-        listeners.fetch({ request: { method: 'GET', url: 'https://example.test/leden/beheer/declareren/?avbk_share_target=1' }, respondWith });
-        listeners.fetch({ request: { method: 'POST', url: 'https://example.test/wp-admin/admin-ajax.php' }, respondWith });
-        listeners.fetch({ request: { method: 'POST', url: 'https://other.test/leden/beheer/declareren/?avbk_share_target=1' }, respondWith });
+        const fd = new FormData();
+        listeners.fetch({ request: shareRequest(fd, { method: 'GET' }), respondWith });
+        listeners.fetch({ request: shareRequest(fd, { mode: 'cors' }), respondWith });
+        listeners.fetch({ request: shareRequest(fd, { destination: 'empty' }), respondWith });
+        listeners.fetch({ request: shareRequest(fd, { url: 'https://example.test/other/?avbk_share_target=1' }), respondWith });
+        listeners.fetch({ request: shareRequest(fd, { url: 'https://other.test/leden/beheer/declareren/?avbk_share_target=1' }), respondWith });
+        listeners.fetch({ request: shareRequest(fd, { referrer: 'https://evil.test/csrf.html' }), respondWith });
+        listeners.fetch({ request: shareRequest(fd, { referrer: 'not-a-valid-url' }), respondWith });
         expect(respondWith).not.toHaveBeenCalled();
+
+        // Same-origin referrer is allowed.
+        listeners.fetch({ request: shareRequest(fd, { referrer: 'https://example.test/leden/' }), respondWith });
+        expect(respondWith).toHaveBeenCalledTimes(1);
     });
 
     it('still redirects 303 if Cache Storage throws', async () => {
@@ -101,11 +119,7 @@ describe('receipt share target service worker', () => {
         fd.append('receipt', new File(['x'], '', { type: 'image/png' }));
         let responsePromise;
         listeners.fetch({
-            request: {
-                method: 'POST',
-                url: 'https://example.test/leden/beheer/declareren/?avbk_share_target=1',
-                formData: async () => fd,
-            },
+            request: shareRequest(fd),
             respondWith: (p) => { responsePromise = p; },
         });
         const response = await responsePromise;

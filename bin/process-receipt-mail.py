@@ -18,6 +18,7 @@ import subprocess
 import sys
 from zoneinfo import ZoneInfo
 
+# Canonical allowlist lives in AVBK_Reimbursements::ALLOWED_MIMES (includes/class-reimbursements.php).
 ALLOWED_MIMES = {
     'image/jpeg': 'jpg',
     'image/png': 'png',
@@ -28,12 +29,16 @@ ALLOWED_MIMES = {
 }
 ALLOWED_EXTS = {'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'pdf'}
 MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
+MAX_TOTAL_ATTACHMENT_BYTES = 30 * 1024 * 1024
 MAX_MESSAGE_BYTES = 35 * 1024 * 1024
-MAX_ATTACHMENTS = 15
+MAX_ATTACHMENTS = 10
 MIN_INLINE_IMAGE_BYTES = 8 * 1024
 MAX_MESSAGES_PER_RUN = 50
 MAX_STATE_ENTRIES = 2000
+MAX_RETRIES = 3
 RESULT_MARKER = 'AVBK_RECEIPT_RESULT:'
+IMAP_MONTHS = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec')
+O_NOFOLLOW = getattr(os, 'O_NOFOLLOW', 0)
 
 AUTOMATED_PRECEDENCES = {'bulk', 'junk', 'list', 'auto_reply', 'auto-reply'}
 AUTOMATED_LOCAL_PARTS = {'mailer-daemon', 'postmaster', 'noreply', 'no-reply', 'donotreply', 'do-not-reply'}
@@ -59,12 +64,41 @@ def private_write(path: Path, data: bytes) -> None:
     if path.is_symlink():
         raise RuntimeError('Private path is a symlink')
     tmp = path.with_suffix(path.suffix + '.tmp')
-    if tmp.is_symlink():
-        raise RuntimeError('Private temp path is a symlink')
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | O_NOFOLLOW, 0o600)
     with os.fdopen(fd, 'wb') as stream:
         stream.write(data)
     os.replace(tmp, path)
+
+
+def open_private_lock(path: Path):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | O_NOFOLLOW, 0o600)
+    return os.fdopen(fd, 'a')
+
+
+def ensure_private_dir(stage: Path) -> None:
+    if stage.is_symlink():
+        raise RuntimeError('Receipt mail state directory is a symlink')
+    stage.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if stage.is_symlink() or (stage.stat().st_mode & 0o077):
+        raise RuntimeError('Receipt mail state directory must be private')
+
+
+def imap_date(day: dt.date) -> str:
+    return f'{day.day:02d}-{IMAP_MONTHS[day.month - 1]}-{day.year}'
+
+
+def quote_imap_folder(folder: str) -> str:
+    escaped = folder.replace('\\', '\\\\').replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def parse_rfc822_size(parts):
+    for item in parts or []:
+        meta = item[0] if isinstance(item, tuple) and item and isinstance(item[0], bytes) else (item if isinstance(item, bytes) else b'')
+        match = re.search(rb'RFC822\.SIZE\s+(\d+)', meta)
+        if match:
+            return int(match.group(1))
+    return None
 
 
 def normalize_filename(raw_name, mime_type: str, index: int):
@@ -83,7 +117,67 @@ def normalize_filename(raw_name, mime_type: str, index: int):
 
 def extract_sender(message) -> str:
     addresses = [addr.strip().lower() for _, addr in getaddresses(message.get_all('From', [])) if addr and '@' in addr]
-    return addresses[0] if addresses else ''
+    return addresses[0] if len(addresses) == 1 else ''
+
+
+def domains_align(sender_domain: str, auth_domain: str) -> bool:
+    s = sender_domain.strip().lower().lstrip('@').rstrip('.')
+    a = auth_domain.strip().lower().lstrip('@').rstrip('.')
+    if '.' not in s or '.' not in a:
+        return False
+    return s == a or s.endswith('.' + a) or a.endswith('.' + s)
+
+
+def sender_authenticated(message, sender: str = '', auth_serv_id=None) -> bool:
+    sender = sender or extract_sender(message)
+    if not sender or '@' not in sender:
+        return False
+    sender_domain = sender.split('@', 1)[1]
+
+    headers = message.get_all('Authentication-Results', [])
+    if not headers:
+        return False
+    # Topmost header is added by the receiving MTA (e.g. mx.google.com).
+    top = re.sub(r'\([^)]*\)', ' ', str(headers[0]))
+    clauses = [c.strip() for c in top.split(';') if c.strip()]
+    if not clauses:
+        return False
+    if auth_serv_id and clauses[0].split()[0].lower() != str(auth_serv_id).strip().lower():
+        return False
+
+    results = clauses[1:]
+    dmarc_fail = False
+    spf_fail = False
+    dkim_fail = False
+    aligned_pass = False
+
+    for clause in results:
+        low = clause.lower()
+        if re.search(r'\bdmarc\s*=\s*pass\b', low):
+            return True
+        if re.search(r'\bdmarc\s*=\s*fail\b', low):
+            dmarc_fail = True
+        if re.search(r'\bspf\s*=\s*(?:fail|softfail)\b', low):
+            spf_fail = True
+        if re.search(r'\bdkim\s*=\s*fail\b', low):
+            dkim_fail = True
+
+        if re.search(r'\bdkim\s*=\s*pass\b', low):
+            m = re.search(r'\bheader\.d\s*=\s*([^\s;]+)', low) or re.search(r'\bheader\.i\s*=\s*[^\s@;]*@([^\s;]+)', low)
+            if m and domains_align(sender_domain, m.group(1)):
+                aligned_pass = True
+
+        if re.search(r'\bspf\s*=\s*pass\b', low):
+            m = re.search(r'\bsmtp\.mailfrom\s*=\s*([^\s;]+)', low)
+            if m:
+                mailfrom = m.group(1).strip('<>')
+                domain = mailfrom.split('@', 1)[1] if '@' in mailfrom else mailfrom
+                if domains_align(sender_domain, domain):
+                    aligned_pass = True
+
+    if dmarc_fail or spf_fail or dkim_fail:
+        return False
+    return aligned_pass
 
 
 def recipient_matches(message, allowed_addresses) -> bool:
@@ -128,6 +222,7 @@ def extract_attachments(message):
     attachments = []
     seen_hashes = set()
     oversized = 0
+    total_bytes = 0
 
     for part in message.walk():
         if part.is_multipart():
@@ -145,7 +240,7 @@ def extract_attachments(message):
         data = part.get_payload(decode=True)
         if not data:
             continue
-        if len(data) > MAX_ATTACHMENT_BYTES:
+        if len(data) > MAX_ATTACHMENT_BYTES or (total_bytes + len(data)) > MAX_TOTAL_ATTACHMENT_BYTES:
             oversized += 1
             continue
 
@@ -161,6 +256,7 @@ def extract_attachments(message):
         if digest in seen_hashes:
             continue
         seen_hashes.add(digest)
+        total_bytes += len(data)
         attachments.append({
             'filename': filename,
             'encoded': base64.b64encode(data).decode('ascii'),
@@ -179,6 +275,13 @@ def parse_worker_output(stdout: str) -> dict:
     raise RuntimeError('WordPress receipt worker returned no structured result')
 
 
+def worker_timeout(operation: str, extra: dict) -> int:
+    if operation != 'ingest':
+        return 120
+    count = len(extra.get('attachments', []))
+    return min(420, max(180, 60 + count * 35))
+
+
 def worker(config: dict, operation: str, **extra) -> dict:
     payload = {'operation': operation, **extra}
     command = [
@@ -188,7 +291,7 @@ def worker(config: dict, operation: str, **extra) -> dict:
         config.get('wpcli_service', 'wpcli-pvh'),
         'wp', 'eval', WORKER,
     ]
-    result = subprocess.run(command, input=json.dumps(payload), capture_output=True, text=True, timeout=180)
+    result = subprocess.run(command, input=json.dumps(payload), capture_output=True, text=True, timeout=worker_timeout(operation, extra))
     if result.returncode != 0:
         raise RuntimeError('WordPress receipt operation failed')
     return parse_worker_output(result.stdout)
@@ -212,8 +315,10 @@ def fetch_unseen_messages(config: dict, state: dict, now: dt.datetime):
 
     own_addresses = [profile['address']] + list(config.get('aliases', []))
     lookback_days = max(1, int(config.get('lookback_days', 7)))
-    since = (now.date() - dt.timedelta(days=lookback_days)).strftime('%d-%b-%Y')
+    since = imap_date(now.date() - dt.timedelta(days=lookback_days))
     folder = profile.get('folder', 'INBOX')
+    require_auth = bool(config.get('require_auth', True))
+    auth_serv_id = config.get('auth_serv_id')
 
     collected = []
     skipped_uids = []
@@ -226,7 +331,7 @@ def fetch_unseen_messages(config: dict, state: dict, now: dt.datetime):
         timeout=25,
     ) as client:
         client.login(profile['username'], profile['password'])
-        status, select_data = client.select(folder, readonly=True)
+        status, select_data = client.select(quote_imap_folder(folder), readonly=True)
         if status != 'OK':
             raise RuntimeError('Read-only mailbox access failed')
         uidvalidity = parse_uidvalidity(select_data, client.response('UIDVALIDITY')[1])
@@ -237,12 +342,13 @@ def fetch_unseen_messages(config: dict, state: dict, now: dt.datetime):
         status, ids = client.uid('search', None, 'SINCE', since)
         if status != 'OK':
             raise RuntimeError('Receipt mailbox search failed')
-        uids = [u.decode('ascii') for u in ids[0].split() if u.decode('ascii') not in seen_uids]
+        raw_ids = ids[0] if ids and ids[0] else b''
+        uids = [u.decode('ascii') for u in raw_ids.split() if u.decode('ascii') not in seen_uids]
         if len(uids) > MAX_MESSAGES_PER_RUN:
             issues.append(f'More than {MAX_MESSAGES_PER_RUN} new messages waiting; processing first batch')
             uids = uids[:MAX_MESSAGES_PER_RUN]
 
-        header_query = '(RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM TO CC DELIVERED-TO X-ORIGINAL-TO MESSAGE-ID AUTO-SUBMITTED PRECEDENCE X-AUTOREPLY X-AUTORESPOND RETURN-PATH)])'
+        header_query = '(RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM TO CC DELIVERED-TO X-ORIGINAL-TO MESSAGE-ID AUTO-SUBMITTED PRECEDENCE X-AUTOREPLY X-AUTORESPOND RETURN-PATH AUTHENTICATION-RESULTS)])'
         for uid in uids:
             status, parts = client.uid('fetch', uid, header_query)
             part = next((x for x in (parts or []) if isinstance(x, tuple)), None)
@@ -256,8 +362,12 @@ def fetch_unseen_messages(config: dict, state: dict, now: dt.datetime):
             if not recipient_matches(header, own_addresses) or is_automated_message(header, own_addresses):
                 skipped_uids.append((uid, mid_hash))
                 continue
-            size_match = re.search(rb'RFC822\.SIZE\s+(\d+)', part[0])
-            if not size_match or int(size_match.group(1)) > MAX_MESSAGE_BYTES:
+            if require_auth and not sender_authenticated(header, auth_serv_id=auth_serv_id):
+                issues.append('Unauthenticated sender skipped')
+                skipped_uids.append((uid, mid_hash))
+                continue
+            size = parse_rfc822_size(parts)
+            if size is None or size > MAX_MESSAGE_BYTES:
                 issues.append('Receipt message exceeded maximum size')
                 skipped_uids.append((uid, mid_hash))
                 continue
@@ -277,6 +387,7 @@ def fetch_unseen_messages(config: dict, state: dict, now: dt.datetime):
                 'mid_hash': mid_hash,
                 'sender': extract_sender(message),
                 'attachments': attachments,
+                'oversized': oversized,
             })
 
     return collected, skipped_uids, issues, uidvalidity
@@ -286,11 +397,15 @@ def record_seen(state: dict, uidvalidity: str, uid: str, mid_hash: str) -> None:
     if uidvalidity and state.get('uidvalidity') != uidvalidity:
         state['uidvalidity'] = uidvalidity
         state['processed_uids'] = []
+        state['failed_uids'] = {}
     if uid:
         uids = list(state.get('processed_uids', []))
         if uid not in uids:
             uids.append(uid)
         state['processed_uids'] = uids[-MAX_STATE_ENTRIES:]
+        failed = state.get('failed_uids')
+        if isinstance(failed, dict) and uid in failed:
+            failed.pop(uid, None)
     if mid_hash:
         mids = list(state.get('processed_message_ids', []))
         if mid_hash not in mids:
@@ -298,11 +413,25 @@ def record_seen(state: dict, uidvalidity: str, uid: str, mid_hash: str) -> None:
         state['processed_message_ids'] = mids[-MAX_STATE_ENTRIES:]
 
 
+def record_failure(state: dict, uidvalidity: str, uid: str, mid_hash: str) -> bool:
+    if uidvalidity and state.get('uidvalidity') != uidvalidity:
+        state['uidvalidity'] = uidvalidity
+        state['processed_uids'] = []
+        state['failed_uids'] = {}
+    failed = state.setdefault('failed_uids', {})
+    attempts = int(failed.get(uid, 0)) + 1
+    if attempts >= MAX_RETRIES:
+        record_seen(state, uidvalidity, uid, mid_hash)
+        return True
+    failed[uid] = attempts
+    return False
+
+
 def run(config: dict, dry_run: bool = False, worker_fn=worker, fetch_fn=fetch_unseen_messages, now: dt.datetime = None) -> dict:
     now = now or dt.datetime.now(ZoneInfo('Europe/Amsterdam'))
     stage = Path(config['state_dir'])
-    stage.mkdir(mode=0o700, parents=True, exist_ok=True)
-    lock_file = (stage / 'run.lock').open('a')
+    ensure_private_dir(stage)
+    lock_file = open_private_lock(stage / 'run.lock')
     try:
         fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
         state_path = stage / 'state.json'
@@ -319,22 +448,36 @@ def run(config: dict, dry_run: bool = False, worker_fn=worker, fetch_fn=fetch_un
                 'issues': issues,
             }
 
-        for uid, mid_hash in skipped_uids:
-            record_seen(state, uidvalidity, uid, mid_hash)
+        if skipped_uids:
+            for uid, mid_hash in skipped_uids:
+                record_seen(state, uidvalidity, uid, mid_hash)
+            private_write(state_path, json.dumps(state).encode('utf-8'))
 
         processed = 0
         receipts_added = 0
         unknown_senders = 0
         duplicates = 0
         invalid = 0
+        quarantined = 0
 
         for msg in messages:
-            res = worker_fn(
-                config,
-                'ingest',
-                sender=msg['sender'],
-                attachments=[{'filename': a['filename'], 'encoded': a['encoded']} for a in msg['attachments']],
-            )
+            try:
+                res = worker_fn(
+                    config,
+                    'ingest',
+                    sender=msg['sender'],
+                    attachments=[{'filename': a['filename'], 'encoded': a['encoded']} for a in msg['attachments']],
+                    oversized=int(msg.get('oversized', 0)),
+                )
+            except Exception:
+                if record_failure(state, uidvalidity, msg['uid'], msg['mid_hash']):
+                    quarantined += 1
+                    issues.append('Receipt message quarantined after repeated processing failures')
+                else:
+                    issues.append('Receipt message processing failed; will retry')
+                private_write(state_path, json.dumps(state).encode('utf-8'))
+                continue
+
             processed += 1
             receipts_added += int(res.get('added', 0))
             duplicates += int(res.get('duplicate', 0))
@@ -344,9 +487,6 @@ def run(config: dict, dry_run: bool = False, worker_fn=worker, fetch_fn=fetch_un
             record_seen(state, uidvalidity, msg['uid'], msg['mid_hash'])
             private_write(state_path, json.dumps(state).encode('utf-8'))
 
-        if skipped_uids and not messages:
-            private_write(state_path, json.dumps(state).encode('utf-8'))
-
         summary = {
             'last_check': now.isoformat(timespec='seconds'),
             'messages_processed': processed,
@@ -354,6 +494,7 @@ def run(config: dict, dry_run: bool = False, worker_fn=worker, fetch_fn=fetch_un
             'duplicates': duplicates,
             'invalid': invalid,
             'unknown_senders': unknown_senders,
+            'quarantined': quarantined,
             'issues': issues,
         }
         worker_fn(config, 'status', status=summary)

@@ -920,21 +920,26 @@ describe('pending declaration receipt table', () => {
 });
 
 describe('shared receipts from Web Share Target', () => {
-    it('picks up cached shared files on load, clears cache, strips query param, and runs OCR', async () => {
-        const stored = new Map([
-            [
-                'https://example.test/__avbk_shared_receipt__/1-0',
-                new Response(new Blob(['jpg-data'], { type: 'image/jpeg' }), {
-                    headers: { 'Content-Type': 'image/jpeg', 'X-AVBK-Filename': encodeURIComponent('foto') },
-                }),
-            ],
-        ]);
+    it('picks up cached shared files on load, reads blob before deleting, strips query param, and runs OCR', async () => {
+        const order = [];
+        const now = String(Date.now());
+        const response = new Response('jpg-data', {
+            headers: {
+                'Content-Type': 'image/jpeg',
+                'X-AVBK-Filename': encodeURIComponent('foto.tmp'),
+                'X-AVBK-Shared-At': now,
+            },
+        });
+        const origBlob = response.blob.bind(response);
+        response.blob = async () => { order.push('blob'); return origBlob(); };
+
+        const stored = new Map([['https://example.test/__avbk_shared_receipt__/1-0', response]]);
         const deletedKeys = [];
         vi.stubGlobal('caches', {
             open: vi.fn(async () => ({
                 keys: async () => [...stored.keys()],
                 match: async (k) => stored.get(k),
-                delete: async (k) => { deletedKeys.push(k); return stored.delete(k); },
+                delete: async (k) => { order.push('delete'); deletedKeys.push(k); return stored.delete(k); },
             })),
         });
         window.history.replaceState(null, '', '/leden/beheer/declareren/?avbk_shared=1#declareren');
@@ -942,6 +947,7 @@ describe('shared receipts from Web Share Target', () => {
         await load();
         await settle();
 
+        expect(order).toEqual(['blob', 'delete']);
         expect(deletedKeys).toEqual(['https://example.test/__avbk_shared_receipt__/1-0']);
         expect(rows()).toHaveLength(1);
         expect(cell(rows()[0], '.avbk-dropzone-item-amount').value).toBe('11,80');
@@ -951,7 +957,7 @@ describe('shared receipts from Web Share Target', () => {
         expect(uploadedFile.name).toBe('foto.jpg');
     });
 
-    it('handles empty cache, storage failures, malformed filenames, and empty blobs gracefully', async () => {
+    it('handles empty cache, storage failures, expired entries, malformed filenames, and empty blobs gracefully', async () => {
         vi.stubGlobal('caches', {});
         await load();
         await settle();
@@ -967,16 +973,24 @@ describe('shared receipts from Web Share Target', () => {
         await settle();
         expect(rows()).toHaveLength(0);
 
+        const fresh = String(Date.now());
+        const expired = String(Date.now() - 30 * 60 * 1000);
         const stored = new Map([
             ['https://example.test/__avbk_shared_receipt__/2-0', new Response('%PDF-1.4', {
-                headers: { 'Content-Type': 'application/pdf', 'X-AVBK-Filename': '%E0%A4%A' },
+                headers: { 'Content-Type': 'application/pdf', 'X-AVBK-Filename': '%E0%A4%A', 'X-AVBK-Shared-At': fresh },
             })],
             ['https://example.test/__avbk_shared_receipt__/2-1', new Response('', {
-                headers: { 'Content-Type': 'image/jpeg' },
+                headers: { 'Content-Type': 'image/jpeg', 'X-AVBK-Shared-At': fresh },
             })],
             ['https://example.test/__avbk_shared_receipt__/2-2', undefined],
             ['https://example.test/__avbk_shared_receipt__/2-3', new Response('jpg-bytes', {
-                headers: { 'Content-Type': 'image/jpeg', 'X-AVBK-Filename': 'bonnetje.jpg' },
+                headers: { 'Content-Type': 'image/jpeg', 'X-AVBK-Filename': 'bonnetje.jpg', 'X-AVBK-Shared-At': fresh },
+            })],
+            ['https://example.test/__avbk_shared_receipt__/2-4', new Response('stale-jpg', {
+                headers: { 'Content-Type': 'image/jpeg', 'X-AVBK-Filename': 'oud.jpg', 'X-AVBK-Shared-At': expired },
+            })],
+            ['https://example.test/__avbk_shared_receipt__/2-5', new Response('no-ts-jpg', {
+                headers: { 'Content-Type': 'image/jpeg', 'X-AVBK-Filename': 'zonder.jpg' },
             })],
         ]);
         vi.stubGlobal('caches', {
@@ -988,6 +1002,7 @@ describe('shared receipts from Web Share Target', () => {
         });
         await load();
         await settle();
+        expect(stored.size).toBe(0);
         expect(rows()).toHaveLength(2);
         expect(fetch.mock.calls[0][1].body.get('receipt').name).toBe('%E0%A4%A.pdf');
         expect(fetch.mock.calls[1][1].body.get('receipt').name).toBe('bonnetje.jpg');

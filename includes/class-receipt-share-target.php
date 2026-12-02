@@ -130,12 +130,18 @@ class AVBK_Receipt_Share_Target implements AVBK_Component {
     }
 
     public function render_manifest_link(): void {
+        if (!is_user_logged_in()) {
+            return;
+        }
         echo '<link rel="manifest" href="' . esc_url(self::manifest_url())
             . '" data-avbk-sw="' . esc_url(self::sw_url())
             . '" data-avbk-scope="' . esc_attr(self::scope()) . '">' . "\n";
     }
 
     public function enqueue_assets(): void {
+        if (!is_user_logged_in()) {
+            return;
+        }
         wp_enqueue_script(
             'avbk-receipt-share-register',
             AVBK_PLUGIN_URL . 'assets/receipt-share-register.js',
@@ -149,6 +155,7 @@ class AVBK_Receipt_Share_Target implements AVBK_Component {
         if ((string) get_query_var(self::MANIFEST_QUERY_VAR) === '1') {
             status_header(200);
             $this->send_header('Content-Type: application/manifest+json; charset=utf-8');
+            $this->send_header('X-Content-Type-Options: nosniff');
             $this->send_header('Cache-Control: public, max-age=3600');
             echo wp_json_encode(self::manifest_data()); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON response for application/manifest+json endpoint.
             $this->terminate();
@@ -158,6 +165,7 @@ class AVBK_Receipt_Share_Target implements AVBK_Component {
         if ((string) get_query_var(self::SW_QUERY_VAR) === '1') {
             status_header(200);
             $this->send_header('Content-Type: application/javascript; charset=utf-8');
+            $this->send_header('X-Content-Type-Options: nosniff');
             $this->send_header('Service-Worker-Allowed: ' . self::scope());
             $this->send_header('Cache-Control: no-cache');
             echo self::service_worker_source(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Static service worker JS file shipped with the plugin.
