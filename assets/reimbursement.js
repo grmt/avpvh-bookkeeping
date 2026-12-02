@@ -208,6 +208,18 @@ function avbkSharedFilename(rawName, mimeType, index) {
     return ext ? base + '.' + ext : base;
 }
 
+/** Reads and deletes one cached shared receipt entry, returning a File or null. */
+async function avbkTakeCachedReceipt(cache, req, index) {
+    const response = await cache.match(req);
+    await cache.delete(req);
+    if (!response) return null;
+    const blob = await response.blob();
+    if (!blob || blob.size === 0) return null;
+    const mime = blob.type || response.headers.get('Content-Type') || '';
+    const name = avbkSharedFilename(response.headers.get('X-AVBK-Filename'), mime, index);
+    return new File([blob], name, { type: mime });
+}
+
 /** Picks up receipt files placed in Cache Storage by the Web Share Target service worker. */
 async function avbkTakeSharedReceipts(cacheStorage) {
     if (!cacheStorage || typeof cacheStorage.open !== 'function') {
@@ -219,20 +231,12 @@ async function avbkTakeSharedReceipts(cacheStorage) {
         if (!requests.length) {
             return [];
         }
-        const files = [];
-        for (let i = 0; i < requests.length; i++) {
-            const req = requests[i];
-            const response = await cache.match(req);
-            await cache.delete(req);
-            if (!response) continue;
-            const blob = await response.blob();
-            if (!blob || blob.size === 0) continue;
-            const mime = blob.type || response.headers.get('Content-Type') || '';
-            const name = avbkSharedFilename(response.headers.get('X-AVBK-Filename'), mime, i);
-            files.push(new File([blob], name, { type: mime }));
-        }
-        return files;
+        const items = await Promise.all(requests.map(function (req, index) {
+            return avbkTakeCachedReceipt(cache, req, index);
+        }));
+        return items.filter(Boolean);
     } catch (error) {
+        // Cache Storage can fail in private browsing or restricted contexts; ignore so the form still loads.
         return [];
     }
 }
@@ -1433,7 +1437,7 @@ document.addEventListener('DOMContentLoaded', function () {
         hydrateDraft();
     }
 
-    if (typeof window.caches !== 'undefined') {
+    if (window.caches !== undefined) {
         avbkTakeSharedReceipts(window.caches).then(function (sharedFiles) {
             if (sharedFiles.length) {
                 addFiles(sharedFiles);
@@ -1447,6 +1451,8 @@ document.addEventListener('DOMContentLoaded', function () {
             } catch (error) {
                 // Ignore history errors in restricted browser contexts.
             }
+        }).catch(function () {
+            // avbkTakeSharedReceipts catches storage errors internally; guard against unexpected rejections.
         });
     }
 });

@@ -94,4 +94,38 @@ describe('receipt share target service worker', () => {
         listeners.fetch({ request: { method: 'POST', url: 'https://other.test/leden/beheer/declareren/?avbk_share_target=1' }, respondWith });
         expect(respondWith).not.toHaveBeenCalled();
     });
+
+    it('still redirects 303 if Cache Storage throws', async () => {
+        cacheApi.open.mockRejectedValueOnce(new Error('quota'));
+        const fd = new FormData();
+        fd.append('receipt', new File(['x'], '', { type: 'image/png' }));
+        let responsePromise;
+        listeners.fetch({
+            request: {
+                method: 'POST',
+                url: 'https://example.test/leden/beheer/declareren/?avbk_share_target=1',
+                formData: async () => fd,
+            },
+            respondWith: (p) => { responsePromise = p; },
+        });
+        const response = await responsePromise;
+        expect(response.status).toBe(303);
+    });
+});
+
+describe('receipt share worker registration', () => {
+    it('registers the service worker from the manifest link and skips when missing', async () => {
+        const register = vi.fn(() => Promise.resolve());
+        Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { register } });
+
+        document.head.innerHTML = '';
+        vi.resetModules();
+        await import('../../assets/receipt-share-register.js');
+        expect(register).not.toHaveBeenCalled();
+
+        document.head.innerHTML = '<link rel="manifest" href="/?avbk_receipt_manifest=1" data-avbk-sw="/?avbk_receipt_sw=1" data-avbk-scope="/">';
+        vi.resetModules();
+        await import('../../assets/receipt-share-register.js');
+        expect(register).toHaveBeenCalledWith('/?avbk_receipt_sw=1', { scope: '/' });
+    });
 });

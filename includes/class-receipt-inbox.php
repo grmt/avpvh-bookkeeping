@@ -1,5 +1,6 @@
 <?php
 defined('ABSPATH') || exit;
+require_once __DIR__ . '/class-exceptions.php';
 require_once __DIR__ . '/functions-mail.php';
 
 /**
@@ -31,7 +32,7 @@ class AVBK_Receipt_Inbox {
      */
     public static function ingest_from_cli(array $payload): array {
         if (!defined('WP_CLI') || !WP_CLI) {
-            throw new \RuntimeException('Gemailde bonnetjes worden alleen via WP-CLI verwerkt.');
+            throw new AVBK_Import_Exception('Gemailde bonnetjes worden alleen via WP-CLI verwerkt.');
         }
         $sender = (string) ($payload['sender'] ?? '');
         $attachments = [];
@@ -59,11 +60,7 @@ class AVBK_Receipt_Inbox {
     public static function ingest_email(string $sender_email, array $attachments): array {
         $sender = trim(sanitize_email($sender_email));
         $counts = ['added' => 0, 'duplicate' => 0, 'invalid' => 0];
-        if ($sender === '') {
-            return ['status' => 'unknown_sender'] + $counts;
-        }
-
-        $member = AVBK_DB::find_member_by_email($sender);
+        $member = $sender !== '' ? AVBK_DB::find_member_by_email($sender) : null;
         if (!$member) {
             return ['status' => 'unknown_sender'] + $counts;
         }
@@ -103,17 +100,18 @@ class AVBK_Receipt_Inbox {
         if (!$tmp) {
             return 'invalid';
         }
+        $outcome = 'invalid';
         try {
-            if (file_put_contents($tmp, $data) !== $len) {
-                return 'invalid';
+            if (file_put_contents($tmp, $data) === $len) {
+                $result = AVBK_Reimbursements::add_file_to_draft($member_id, $tmp, $filename);
+                $outcome = in_array($result, ['added', 'duplicate', 'invalid'], true) ? $result : 'invalid';
             }
-            $result = AVBK_Reimbursements::add_file_to_draft($member_id, $tmp, $filename);
-            return in_array($result, ['added', 'duplicate', 'invalid'], true) ? $result : 'invalid';
         } finally {
             if (file_exists($tmp)) {
                 wp_delete_file($tmp);
             }
         }
+        return $outcome;
     }
 
     /**
@@ -141,55 +139,72 @@ class AVBK_Receipt_Inbox {
         $invalid = (int) ($counts['invalid'] ?? 0);
 
         if ($added > 0) {
-            $subject = $added === 1 ? 'Bonnetje ontvangen als concept' : 'Bonnetjes ontvangen als concept';
-            $lines = [
-                $greeting,
-                '',
-                $added === 1
-                    ? 'We hebben 1 bonnetje in je concept-declaratie gezet.'
-                    : sprintf('We hebben %d bonnetjes in je concept-declaratie gezet.', $added),
-            ];
-            if ($duplicate > 0) {
-                $lines[] = $duplicate === 1
-                    ? '1 bijlage is overgeslagen omdat dit bonnetje al in je concept staat of eerder is gedeclareerd.'
-                    : sprintf('%d bijlagen zijn overgeslagen omdat deze bonnetjes al in je concept staan of eerder zijn gedeclareerd.', $duplicate);
-            }
-            if ($invalid > 0) {
-                $lines[] = $invalid === 1
-                    ? '1 bijlage kon niet worden verwerkt (alleen foto\'s en pdf\'s worden ondersteund).'
-                    : sprintf('%d bijlagen konden niet worden verwerkt (alleen foto\'s en pdf\'s worden ondersteund).', $invalid);
-            }
-            $lines[] = '';
-            $lines[] = 'Controleer het bedrag, de omschrijving en je rekeningnummer op de website en klik op Declareren om je declaratie in te dienen:';
-            $lines[] = $url;
-            return [$subject, implode("\n", $lines)];
+            return self::format_added_reply($greeting, $added, $duplicate, $invalid, $url);
         }
 
+        return $duplicate > 0
+            ? self::format_duplicate_reply($greeting, $duplicate, $invalid, $url)
+            : self::format_invalid_reply($greeting, $url);
+    }
+
+    /** @return array{0: string, 1: string} */
+    private static function format_added_reply(string $greeting, int $added, int $duplicate, int $invalid, string $url): array {
+        $subject = $added === 1 ? 'Bonnetje ontvangen als concept' : 'Bonnetjes ontvangen als concept';
+        $lines = [
+            $greeting,
+            '',
+            $added === 1
+                ? 'We hebben 1 bonnetje in je concept-declaratie gezet.'
+                : sprintf('We hebben %d bonnetjes in je concept-declaratie gezet.', $added),
+        ];
         if ($duplicate > 0) {
-            $lines = [
-                $greeting,
-                '',
-                $duplicate === 1
-                    ? 'Het bonnetje uit je e-mail staat al in je concept-declaratie of is eerder gedeclareerd.'
-                    : sprintf('De %d bonnetjes uit je e-mail staan al in je concept-declaratie of zijn eerder gedeclareerd.', $duplicate),
-            ];
-            if ($invalid > 0) {
-                $lines[] = $invalid === 1
-                    ? '1 andere bijlage kon niet worden verwerkt (alleen foto\'s en pdf\'s worden ondersteund).'
-                    : sprintf('%d andere bijlagen konden niet worden verwerkt (alleen foto\'s en pdf\'s worden ondersteund).', $invalid);
-            }
-            $lines[] = '';
-            $lines[] = 'Je kunt je declaraties hier bekijken:';
-            $lines[] = $url;
-            return ['Bonnetje al eerder ontvangen', implode("\n", $lines)];
+            $lines[] = $duplicate === 1
+                ? '1 bijlage is overgeslagen omdat dit bonnetje al in je concept staat of eerder is gedeclareerd.'
+                : sprintf('%d bijlagen zijn overgeslagen omdat deze bonnetjes al in je concept staan of eerder zijn gedeclareerd.', $duplicate);
         }
+        if ($invalid > 0) {
+            $lines[] = self::invalid_attachment_line($invalid, false);
+        }
+        $lines[] = '';
+        $lines[] = 'Controleer het bedrag, de omschrijving en je rekeningnummer op de website en klik op Declareren om je declaratie in te dienen:';
+        $lines[] = $url;
+        return [$subject, implode("\n", $lines)];
+    }
 
+    /** @return array{0: string, 1: string} */
+    private static function format_duplicate_reply(string $greeting, int $duplicate, int $invalid, string $url): array {
+        $lines = [
+            $greeting,
+            '',
+            $duplicate === 1
+                ? 'Het bonnetje uit je e-mail staat al in je concept-declaratie of is eerder gedeclareerd.'
+                : sprintf('De %d bonnetjes uit je e-mail staan al in je concept-declaratie of zijn eerder gedeclareerd.', $duplicate),
+        ];
+        if ($invalid > 0) {
+            $lines[] = self::invalid_attachment_line($invalid, true);
+        }
+        $lines[] = '';
+        $lines[] = 'Je kunt je declaraties hier bekijken:';
+        $lines[] = $url;
+        return ['Bonnetje al eerder ontvangen', implode("\n", $lines)];
+    }
+
+    /** @return array{0: string, 1: string} */
+    private static function format_invalid_reply(string $greeting, string $url): array {
         return [
             'Bijlage niet verwerkt als bonnetje',
             "{$greeting}\n\n"
             . "De bijlage uit je e-mail kon niet worden verwerkt. Stuur een foto (JPG, PNG, WebP of HEIC) of een pdf van het bonnetje.\n\n"
             . "Je kunt je bonnetje ook direct op de website toevoegen:\n{$url}",
         ];
+    }
+
+    private static function invalid_attachment_line(int $count, bool $other): string {
+        $word = $other ? 'andere bijlage' : 'bijlage';
+        $plural = $other ? 'andere bijlagen' : 'bijlagen';
+        return $count === 1
+            ? "1 {$word} kon niet worden verwerkt (alleen foto's en pdf's worden ondersteund)."
+            : sprintf("%d %s konden niet worden verwerkt (alleen foto's en pdf's worden ondersteund).", $count, $plural);
     }
 
     /** @param array{added: int, duplicate: int, invalid: int} $counts */

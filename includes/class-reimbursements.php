@@ -948,21 +948,20 @@ class AVBK_Reimbursements implements AVBK_Component {
         $draft_id = AVBK_DB::get_or_create_draft_reimbursement($member_id, (string) ($known[0]->iban ?? ''));
         $hash = (string) hash_file('sha256', $path);
         $stored = self::store_file($path, $ext);
-        if ($stored === '') {
-            return 'invalid';
+        if ($stored !== '') {
+            AVBK_DB::add_reimbursement_receipt($draft_id, [
+                'receipt_path' => $stored,
+                'receipt_hash' => $hash,
+                'description'  => '',
+                'date'         => $read['date'],
+                'store'        => (string) ($read['store'] ?? ''),
+                'amount'       => $read['amount'],
+                'ocr_amount'   => $read['amount'],
+                'ocr_date'     => $read['date'],
+                'ocr_store'    => (string) ($read['store'] ?? ''),
+            ]);
         }
-        AVBK_DB::add_reimbursement_receipt($draft_id, [
-            'receipt_path' => $stored,
-            'receipt_hash' => $hash,
-            'description'  => '',
-            'date'         => $read['date'],
-            'store'        => (string) ($read['store'] ?? ''),
-            'amount'       => $read['amount'],
-            'ocr_amount'   => $read['amount'],
-            'ocr_date'     => $read['date'],
-            'ocr_store'    => (string) ($read['store'] ?? ''),
-        ]);
-        return 'added';
+        return $stored !== '' ? 'added' : 'invalid';
     }
 
     /** Moves an already-validated temp upload into permanent storage under a random filename. */

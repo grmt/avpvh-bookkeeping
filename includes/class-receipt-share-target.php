@@ -101,8 +101,6 @@ class AVBK_Receipt_Share_Target implements AVBK_Component {
         }
         if ($icon_512 !== '') {
             $icons[] = self::icon_entry($icon_512, '512x512');
-        } elseif ($icon_192 !== '') {
-            $icons[] = self::icon_entry($icon_192, '192x192');
         }
         return $icons;
     }

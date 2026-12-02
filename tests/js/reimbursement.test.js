@@ -950,4 +950,37 @@ describe('shared receipts from Web Share Target', () => {
         const uploadedFile = fetch.mock.calls[0][1].body.get('receipt');
         expect(uploadedFile.name).toBe('foto.jpg');
     });
+
+    it('handles empty cache, storage failures, malformed filenames, and empty blobs gracefully', async () => {
+        vi.stubGlobal('caches', { open: vi.fn(async () => ({ keys: async () => [] })) });
+        await load();
+        await settle();
+        expect(rows()).toHaveLength(0);
+
+        vi.stubGlobal('caches', { open: vi.fn(async () => { throw new Error('blocked'); }) });
+        await load();
+        await settle();
+        expect(rows()).toHaveLength(0);
+
+        const stored = new Map([
+            ['https://example.test/__avbk_shared_receipt__/2-0', new Response('%PDF-1.4', {
+                headers: { 'Content-Type': 'application/pdf', 'X-AVBK-Filename': '%E0%A4%A' },
+            })],
+            ['https://example.test/__avbk_shared_receipt__/2-1', new Response('', {
+                headers: { 'Content-Type': 'image/jpeg' },
+            })],
+            ['https://example.test/__avbk_shared_receipt__/2-2', undefined],
+        ]);
+        vi.stubGlobal('caches', {
+            open: vi.fn(async () => ({
+                keys: async () => [...stored.keys()],
+                match: async (k) => stored.get(k),
+                delete: async (k) => stored.delete(k),
+            })),
+        });
+        await load();
+        await settle();
+        expect(rows()).toHaveLength(1);
+        expect(fetch.mock.calls[0][1].body.get('receipt').name).toBe('%E0%A4%A.pdf');
+    });
 });

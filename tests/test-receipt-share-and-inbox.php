@@ -71,16 +71,21 @@ function wp_tempnam($prefix = '') {
 }
 function wp_delete_file($file) { if (file_exists($file)) unlink($file); }
 function wp_mail($to, $subject, $body, $headers = []) { $GLOBALS['mails'][] = compact('to', 'subject', 'body'); return true; }
-function add_action($hook, $cb, $prio = 10) {}
+$GLOBALS['actions'] = [];
+$GLOBALS['filters'] = [];
+$GLOBALS['enqueued_scripts'] = [];
+$GLOBALS['move_should_fail'] = false;
+
+function add_action($hook, $cb, $prio = 10) { $GLOBALS['actions'][] = $hook; }
 function remove_action($hook, $cb) {}
-function add_filter($hook, $cb, $prio = 10) {}
+function add_filter($hook, $cb, $prio = 10) { $GLOBALS['filters'][] = $hook; }
 function add_shortcode($tag, $cb) {}
-function wp_enqueue_script(...$args) {}
+function wp_enqueue_script(...$args) { $GLOBALS['enqueued_scripts'][] = $args; }
 function avbk_asset_version($p) { return '1'; }
 
 $GLOBALS['wp_filesystem'] = new class {
     public function put_contents(string $path, string $contents): bool { return file_put_contents($path, $contents) !== false; }
-    public function move(string $src, string $dst): bool { return rename($src, $dst); }
+    public function move(string $src, string $dst): bool { return $GLOBALS['move_should_fail'] ? false : rename($src, $dst); }
     public function delete(string $path): bool { return file_exists($path) ? unlink($path) : false; }
 };
 
@@ -184,6 +189,16 @@ assert_true($res_bad === 'invalid', 'non-image rejected as invalid');
 assert_true(file_exists($bad_file), 'invalid file stays on disk for caller');
 unlink($bad_file);
 
+// Move failure returns invalid without adding a DB row
+$GLOBALS['move_should_fail'] = true;
+$move_fail_pdf = sys_get_temp_dir() . '/avbk-movefail-' . getmypid() . '.pdf';
+file_put_contents($move_fail_pdf, '%PDF-1.4 move-fail-unique');
+$count_before = count($GLOBALS['receipts']);
+assert_true(AVBK_Reimbursements::add_file_to_draft(12, $move_fail_pdf, 'bon.pdf') === 'invalid', 'move failure returns invalid');
+assert_true(count($GLOBALS['receipts']) === $count_before, 'move failure creates no DB row');
+$GLOBALS['move_should_fail'] = false;
+unlink($move_fail_pdf);
+
 // 2. AVBK_Receipt_Share_Target manifest & endpoints
 $manifest = AVBK_Receipt_Share_Target::manifest_data();
 assert_true($manifest['name'] === 'AV Testvereniging', 'manifest uses site name');
@@ -198,16 +213,35 @@ $GLOBALS['site_icon_192'] = 'https://example.test/icon-192.png';
 $manifest2 = AVBK_Receipt_Share_Target::manifest_data();
 assert_true(count($manifest2['icons']) === 2 && $manifest2['icons'][0]['sizes'] === '192x192' && $manifest2['icons'][1]['sizes'] === '512x512', 'distinct 192 and 512 site icons both included');
 
+$GLOBALS['site_icon_512'] = '';
+$GLOBALS['site_icon_192'] = 'https://example.test/icon-192.webp';
+$manifest3 = AVBK_Receipt_Share_Target::manifest_data();
+assert_true(count($manifest3['icons']) === 1 && $manifest3['icons'][0]['type'] === 'image/webp' && $manifest3['icons'][0]['sizes'] === '192x192', 'only-192 webp site icon supported');
+
+$GLOBALS['site_icon_192'] = '';
+assert_true(AVBK_Receipt_Share_Target::manifest_data()['icons'] === [], 'missing site icon produces empty icons array');
+
 $target = new class extends AVBK_Receipt_Share_Target {
     public bool $terminated = false;
     protected function send_header(string $header): void { $GLOBALS['headers'][] = $header; }
     protected function terminate(): void { $this->terminated = true; }
 };
 
+$target->register();
+assert_true(in_array('query_vars', $GLOBALS['filters'], true) && in_array('template_redirect', $GLOBALS['actions'], true), 'register() hooks query_vars and template_redirect');
+$qvars = $target->register_query_vars(['existing']);
+assert_true(count($qvars) === 4 && in_array(AVBK_Receipt_Share_Target::MANIFEST_QUERY_VAR, $qvars, true), 'register_query_vars() appends all three query vars');
+$target->enqueue_assets();
+assert_true(count($GLOBALS['enqueued_scripts']) === 1 && $GLOBALS['enqueued_scripts'][0][0] === 'avbk-receipt-share-register', 'enqueue_assets() enqueues register script');
+
 ob_start();
 $target->render_manifest_link();
 $link_html = ob_get_clean();
 assert_true(str_contains($link_html, 'rel="manifest"') && str_contains($link_html, 'avbk_receipt_manifest=1') && str_contains($link_html, 'avbk_receipt_sw=1'), 'manifest link emits manifest and sw URLs');
+
+$GLOBALS['query_vars'] = [];
+$target->handle_endpoints();
+assert_true(!$target->terminated, 'handle_endpoints() does nothing for ordinary requests');
 
 $GLOBALS['query_vars'] = ['avbk_receipt_manifest' => '1'];
 $GLOBALS['headers'] = [];
@@ -233,23 +267,42 @@ $target->handle_endpoints();
 assert_true($target->terminated && $GLOBALS['redirect'] === 'https://example.test/leden/beheer/declareren/', 'share_target fallback redirects safely');
 
 // 3. AVBK_Receipt_Inbox
-// Unknown sender gets no reply (no backscatter)
+// Empty & unknown senders get no reply (no backscatter)
+$empty_sender = AVBK_Receipt_Inbox::ingest_email('', [['filename' => 'bon.pdf', 'data' => '%PDF-1.4 test']]);
+assert_true($empty_sender['status'] === 'unknown_sender' && count($GLOBALS['mails']) === 0, 'empty sender rejected silently');
 $unknown = AVBK_Receipt_Inbox::ingest_email('stranger@example.test', [['filename' => 'bon.pdf', 'data' => '%PDF-1.4 test']]);
 assert_true($unknown['status'] === 'unknown_sender' && count($GLOBALS['mails']) === 0, 'unknown sender gets no reply');
 
-// Known member with valid PDF + duplicate PNG + invalid TXT -> one combined confirmation mail
+// Known member with valid PDF + duplicate PNG + invalid TXT + malformed base64 + non-array item
 $cli_res = AVBK_Receipt_Inbox::ingest_from_cli([
     'sender'      => 'anna@example.test',
     'attachments' => [
+        'not-an-array',
         ['filename' => 'factuur.pdf', 'encoded' => base64_encode('%PDF-1.4 receipt content')],
         ['filename' => 'bonnetje.png', 'encoded' => base64_encode(make_png_bytes())],
         ['filename' => 'readme.txt', 'encoded' => base64_encode('plain text')],
+        ['filename' => 'corrupt.jpg', 'encoded' => '!!!not-base64!!!'],
     ],
 ]);
-assert_true($cli_res['status'] === 'processed' && $cli_res['added'] === 1 && $cli_res['duplicate'] === 1 && $cli_res['invalid'] === 1, 'mixed attachments tallied accurately');
+assert_true($cli_res['status'] === 'processed' && $cli_res['added'] === 1 && $cli_res['duplicate'] === 1 && $cli_res['invalid'] === 2, 'mixed attachments tallied accurately');
 assert_true(count($GLOBALS['mails']) === 1, 'member receives one combined confirmation email');
 assert_true($GLOBALS['mail_log'][0]['kind'] === 'receipt_inbox', 'confirmation email logged with receipt_inbox kind');
-assert_true(str_contains($GLOBALS['mails'][0]['body'], 'Hallo Anna,') && str_contains($GLOBALS['mails'][0]['body'], '1 bonnetje in je concept-declaratie') && str_contains($GLOBALS['mails'][0]['body'], 'overgeslagen') && str_contains($GLOBALS['mails'][0]['body'], 'niet worden verwerkt'), 'confirmation email mentions added, duplicate and invalid');
+assert_true(str_contains($GLOBALS['mails'][0]['body'], 'Hallo Anna,') && str_contains($GLOBALS['mails'][0]['body'], '1 bonnetje in je concept-declaratie') && str_contains($GLOBALS['mails'][0]['body'], 'overgeslagen') && str_contains($GLOBALS['mails'][0]['body'], '2 bijlagen konden niet worden verwerkt'), 'confirmation email mentions added, duplicate and invalid');
+
+// Plural reply wording and nameless greeting
+[$sub_plural, $body_plural] = AVBK_Receipt_Inbox::format_member_reply((object) ['first_name' => ''], ['added' => 2, 'duplicate' => 2, 'invalid' => 1]);
+assert_true($sub_plural === 'Bonnetjes ontvangen als concept' && str_contains($body_plural, "Hallo,\n") && str_contains($body_plural, '2 bonnetjes') && str_contains($body_plural, '2 bijlagen zijn overgeslagen') && str_contains($body_plural, '1 bijlage kon niet'), 'plural added reply formats cleanly');
+
+[$sub_dup_pl, $body_dup_pl] = AVBK_Receipt_Inbox::format_member_reply((object) ['first_name' => 'Bram'], ['added' => 0, 'duplicate' => 2, 'invalid' => 2]);
+assert_true($sub_dup_pl === 'Bonnetje al eerder ontvangen' && str_contains($body_dup_pl, 'De 2 bonnetjes') && str_contains($body_dup_pl, '2 andere bijlagen'), 'plural duplicate + invalid reply formats cleanly');
+
+[$sub_dup_one_inv, $body_dup_one_inv] = AVBK_Receipt_Inbox::format_member_reply((object) ['first_name' => 'Bram'], ['added' => 0, 'duplicate' => 1, 'invalid' => 1]);
+assert_true(str_contains($body_dup_one_inv, '1 andere bijlage kon niet'), 'singular duplicate + invalid reply formats cleanly');
+
+// Status persistence
+AVBK_Receipt_Inbox::save_status(['last_check' => '2026-12-02T11:00:00+01:00', 'messages_processed' => 3, 'receipts_added' => 2, 'issues' => ['test issue']]);
+$saved_status = get_option(AVBK_Receipt_Inbox::STATUS_OPTION);
+assert_true($saved_status['messages_processed'] === 3 && $saved_status['receipts_added'] === 2 && $saved_status['issues'] === ['test issue'], 'save_status persists sanitized run summary');
 
 // Known member with no attachments
 $GLOBALS['mails'] = [];
