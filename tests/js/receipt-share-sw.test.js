@@ -108,9 +108,10 @@ describe('receipt share target service worker', () => {
         listeners.fetch({ request: shareRequest(fd, { referrer: 'not-a-valid-url' }), respondWith });
         expect(respondWith).not.toHaveBeenCalled();
 
-        // Same-origin referrer is allowed.
+        // Same-origin referrer and empty destination (Android WebAPK) are allowed.
         listeners.fetch({ request: shareRequest(fd, { referrer: 'https://example.test/leden/' }), respondWith });
-        expect(respondWith).toHaveBeenCalledTimes(1);
+        listeners.fetch({ request: shareRequest(fd, { destination: '' }), respondWith });
+        expect(respondWith).toHaveBeenCalledTimes(2);
     });
 
     it('still redirects 303 if Cache Storage throws', async () => {
@@ -168,5 +169,49 @@ describe('receipt share worker registration', () => {
         vi.resetModules();
         await import('../../assets/receipt-share-register.js');
         expect(register).toHaveBeenCalledWith('/?avbk_receipt_sw=1', { scope: '/' });
+    });
+
+    it('redirects to the declaration page when fresh shared receipts are waiting in Cache Storage', async () => {
+        const register = vi.fn(() => Promise.resolve());
+        Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { register } });
+        const replace = vi.fn();
+        vi.stubGlobal('location', { origin: 'https://example.test', pathname: '/', replace });
+
+        const cache = await cacheApi.open('avbk-shared-receipts-v1');
+        await cache.put('https://example.test/__avbk_shared_receipt__/1', new Response('x', {
+            headers: { 'X-AVBK-Shared-At': String(Date.now()) },
+        }));
+
+        document.head.innerHTML = '<link rel="manifest" href="/?avbk_receipt_manifest=1" data-avbk-sw="/?avbk_receipt_sw=1" data-avbk-scope="/" data-avbk-share-page="https://example.test/leden/beheer/declareren/">';
+        vi.resetModules();
+        await import('../../assets/receipt-share-register.js');
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(replace).toHaveBeenCalledWith('https://example.test/leden/beheer/declareren/?avbk_shared=1');
+
+        // Does not redirect when already on the declaration page or on the login page.
+        replace.mockClear();
+        vi.stubGlobal('location', { origin: 'https://example.test', pathname: '/leden/beheer/declareren/', replace });
+        vi.resetModules();
+        await import('../../assets/receipt-share-register.js');
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(replace).not.toHaveBeenCalled();
+
+        vi.stubGlobal('location', { origin: 'https://example.test', pathname: '/avpvh-login/', replace });
+        vi.resetModules();
+        await import('../../assets/receipt-share-register.js');
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(replace).not.toHaveBeenCalled();
+
+        // Expired cached receipts do not trigger a redirect.
+        vi.stubGlobal('location', { origin: 'https://example.test', pathname: '/', replace });
+        cacheApi.stores.clear();
+        const staleCache = await cacheApi.open('avbk-shared-receipts-v1');
+        await staleCache.put('https://example.test/__avbk_shared_receipt__/old', new Response('x', {
+            headers: { 'X-AVBK-Shared-At': String(Date.now() - 30 * 60 * 1000) },
+        }));
+        vi.resetModules();
+        await import('../../assets/receipt-share-register.js');
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(replace).not.toHaveBeenCalled();
     });
 });
