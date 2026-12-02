@@ -1,7 +1,7 @@
 // Canonical allowlist lives in AVBK_Reimbursements::ALLOWED_MIMES (includes/class-reimbursements.php).
 const AVBK_SHARE_CACHE = 'avbk-shared-receipts-v1';
 const AVBK_SHARE_PREFIX = '/__avbk_shared_receipt__/';
-const AVBK_SHARE_PATH = '/leden/beheer/declareren';
+const AVBK_SHARE_SUBPATH = 'leden/beheer/declareren';
 const AVBK_SHARE_MAX_FILES = 20;
 const AVBK_SHARE_MAX_BYTES = 25 * 1024 * 1024;
 
@@ -29,18 +29,25 @@ function avbkShareFilename(rawName, mimeType, index) {
     return (stem || 'bonnetje-' + (index + 1)) + '.' + ext;
 }
 
-function avbkIsShareRequest(request, origin) {
+function avbkSharePath(location) {
+    const base = (location && location.pathname) || '/';
+    const dir = base.endsWith('/') ? base : base.slice(0, base.lastIndexOf('/') + 1);
+    return dir + AVBK_SHARE_SUBPATH;
+}
+
+function avbkIsShareRequest(request, location) {
     if (request.method !== 'POST' || request.mode !== 'navigate' || request.destination !== 'document') {
         return false;
     }
     const url = new URL(request.url);
-    const pathOk = url.pathname === AVBK_SHARE_PATH || url.pathname === AVBK_SHARE_PATH + '/';
-    if (url.origin !== origin || !pathOk || url.searchParams.get('avbk_share_target') !== '1') {
+    const sharePath = avbkSharePath(location);
+    const pathOk = url.pathname === sharePath || url.pathname === sharePath + '/';
+    if (url.origin !== location.origin || !pathOk || url.searchParams.get('avbk_share_target') !== '1') {
         return false;
     }
     if (request.referrer) {
         try {
-            if (new URL(request.referrer).origin !== origin) {
+            if (new URL(request.referrer).origin !== location.origin) {
                 return false;
             }
         } catch (error) {
@@ -102,7 +109,7 @@ self.addEventListener('activate', function (event) {
 });
 
 self.addEventListener('fetch', function (event) {
-    if (!avbkIsShareRequest(event.request, self.location.origin)) {
+    if (!avbkIsShareRequest(event.request, self.location)) {
         return;
     }
     event.respondWith(avbkHandleSharePost(event.request, caches));

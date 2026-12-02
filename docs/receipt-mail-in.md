@@ -35,9 +35,14 @@ Onbekende afzenders krijgen nooit een automatisch antwoord (geen backscatter).
   "state_dir": "/var/lib/avbk-receipt-mail",
   "compose_file": "/opt/docker/scripts/docker-compose.yml",
   "wpcli_service": "wpcli-pvh",
+  "auth_serv_id": "mx.google.com",
   "lookback_days": 7
 }
 ```
+
+Met `auth_serv_id` vertrouwt het script uitsluitend de bovenste
+`Authentication-Results`-header van Google's eigen ontvangende mailserver
+(`mx.google.com`), en negeert het eventuele headers van andere relays.
 
 ## 3. Testen en inplannen
 

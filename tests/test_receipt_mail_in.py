@@ -60,6 +60,16 @@ class ReceiptMailInTest(unittest.TestCase):
         self.assertTrue(MOD.sender_authenticated(make_mail(headers={
             'Authentication-Results': 'mx.google.com; dkim=pass header.d=mail.example.test; dmarc=none'
         })))
+        # Quoted RFC 8601 property values (header.d, header.i, smtp.mailfrom) -> accepted
+        self.assertTrue(MOD.sender_authenticated(make_mail(headers={
+            'Authentication-Results': 'mx.google.com; dkim=pass header.d="mail.example.test"; dmarc=none'
+        })))
+        self.assertTrue(MOD.sender_authenticated(make_mail(headers={
+            'Authentication-Results': 'mx.google.com; dkim=pass header.i="anna@example.test"'
+        })))
+        self.assertTrue(MOD.sender_authenticated(make_mail(headers={
+            'Authentication-Results': 'mx.google.com; spf=pass smtp.mailfrom="<anna@example.test>"'
+        })))
         # No DMARC, aligned SPF pass -> accepted
         self.assertTrue(MOD.sender_authenticated(make_mail(headers={
             'Authentication-Results': 'mx.google.com; spf=pass smtp.mailfrom=anna@example.test'

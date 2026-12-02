@@ -142,7 +142,7 @@ def sender_authenticated(message, sender: str = '', auth_serv_id=None) -> bool:
     clauses = [c.strip() for c in top.split(';') if c.strip()]
     if not clauses:
         return False
-    if auth_serv_id and clauses[0].split()[0].lower() != str(auth_serv_id).strip().lower():
+    if auth_serv_id and clauses[0].split()[0].strip('"\'').lower() != str(auth_serv_id).strip().lower():
         return False
 
     results = clauses[1:]
@@ -164,13 +164,13 @@ def sender_authenticated(message, sender: str = '', auth_serv_id=None) -> bool:
 
         if re.search(r'\bdkim\s*=\s*pass\b', low):
             m = re.search(r'\bheader\.d\s*=\s*([^\s;]+)', low) or re.search(r'\bheader\.i\s*=\s*[^\s@;]*@([^\s;]+)', low)
-            if m and domains_align(sender_domain, m.group(1)):
+            if m and domains_align(sender_domain, m.group(1).strip('"\'')):
                 aligned_pass = True
 
         if re.search(r'\bspf\s*=\s*pass\b', low):
             m = re.search(r'\bsmtp\.mailfrom\s*=\s*([^\s;]+)', low)
             if m:
-                mailfrom = m.group(1).strip('<>')
+                mailfrom = m.group(1).strip('"\'<>')
                 domain = mailfrom.split('@', 1)[1] if '@' in mailfrom else mailfrom
                 if domains_align(sender_domain, domain):
                     aligned_pass = True
