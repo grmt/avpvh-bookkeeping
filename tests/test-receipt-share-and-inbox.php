@@ -228,7 +228,12 @@ assert_true(AVBK_Receipt_Share_Target::manifest_data()['icons'] === [], 'missing
 
 $target = new class extends AVBK_Receipt_Share_Target {
     public bool $terminated = false;
-    protected function send_header(string $header): void { $GLOBALS['headers'][] = $header; }
+    protected function send_header(string $header): void {
+        $GLOBALS['headers'][] = $header;
+        if (!headers_sent()) {
+            parent::send_header($header);
+        }
+    }
     protected function terminate(): void { $this->terminated = true; }
 };
 

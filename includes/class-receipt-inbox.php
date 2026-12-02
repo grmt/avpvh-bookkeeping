@@ -209,12 +209,8 @@ class AVBK_Receipt_Inbox {
 
     /** @param array{added: int, duplicate: int, invalid: int} $counts */
     private static function send_member_reply(object $member, string $sender, array $counts, bool $no_attachments): void {
-        $to = $sender !== '' ? $sender : trim(sanitize_email((string) ($member->email ?? '')));
-        if ($to === '') {
-            return;
-        }
         [$subject, $body] = self::format_member_reply($member, $counts, $no_attachments);
-        avbk_mail(self::MAIL_KIND, (int) $member->id, $to, $subject, $body);
+        avbk_mail(self::MAIL_KIND, (int) $member->id, $sender, $subject, $body);
     }
 
     /** Stores the latest non-PII run summary from the host mail processor. */

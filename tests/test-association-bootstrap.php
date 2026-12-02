@@ -54,4 +54,12 @@ if (!isset($GLOBALS['shortcodes']['avpvh_bk_reimbursement']) || !isset($GLOBALS[
     exit(1);
 }
 
+try {
+    AVBK_Receipt_Inbox::ingest_from_cli([]);
+    echo "FAIL: ingest_from_cli must reject non-WP_CLI calls\n";
+    exit(1);
+} catch (AVBK_Import_Exception $e) {
+    // Expected outside WP-CLI.
+}
+
 echo "PASS: association bootstrap loads and registers all components\n";
