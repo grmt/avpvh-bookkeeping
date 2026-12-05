@@ -42,6 +42,7 @@ function wp_nonce_field($action) { echo '<input type="hidden" name="_wpnonce" va
 function selected($a, $b) { if ((string) $a === (string) $b) echo 'selected="selected"'; }
 function wp_json_encode($data) { return json_encode($data); }
 function add_action($hook, $cb) { $GLOBALS['footer_hooks'][$hook][] = $cb; }
+function add_filter($hook, $callback) { $GLOBALS['filters'][$hook][] = $callback; }
 function add_shortcode($tag, $cb) { $GLOBALS['shortcodes'][$tag] = $cb; }
 $GLOBALS['wp_filesystem'] = new class {
     public function put_contents(string $path, string $contents): bool { return file_put_contents($path, $contents) !== false; }

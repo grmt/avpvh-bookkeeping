@@ -18,6 +18,9 @@ jobs:
       - name: "Checkout"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: "Set up Node.js and npm"
+        uses: grmt/wp-plugin-ci/.github/actions/setup-node-npm@a992729bd480a40e656fe2a7dbb9d1f37e60cbd8
+
       - name: "Company workbook upload browser handler regression"
         run: node tests/test-company-export.cjs
 

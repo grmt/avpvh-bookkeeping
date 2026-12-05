@@ -17,6 +17,7 @@ function admin_url($path) { return 'https://example.test/wp-admin/' . $path; }
 function wp_create_nonce($action) { return 'nonce-' . $action; }
 function wp_json_encode($data) { return json_encode($data); }
 function add_action($hook, $callback) { $GLOBALS['actions'][$hook] = $callback; }
+function add_filter($hook, $callback) { $GLOBALS['filters'][$hook][] = $callback; }
 function add_shortcode($tag, $callback) { $GLOBALS['shortcodes'][$tag] = $callback; }
 function wp_send_json_success($data) { throw new RuntimeException('success: ' . json_encode($data)); }
 function get_current_user_id() { return 5; }
