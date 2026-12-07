@@ -655,7 +655,7 @@ class AVBK_Book_Order implements AVBK_Component {
                         <?php echo AVBK_QR::manual_transfer_html((int) $order->member_id, $fee_item); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper ?>
                     <?php else : ?>
                         <p>Bedrag: &euro; <?php echo esc_html(number_format((float) $order->total_amount, 2, ',', '.')); ?></p>
-                        <p>Neem contact op met de penningmeester (<?php echo esc_html(get_option('avbk_penningmeester_email', 'info@avphilipsvanhorne.nl')); ?>) voor betalingsinstructies.</p>
+                        <p>Neem contact op met de penningmeester (<?php echo esc_html(avbk_role_email('penningmeester')); ?>) voor betalingsinstructies.</p>
                     <?php endif; ?>
                 <?php endif; ?>
             <?php if (is_user_logged_in()) : ?>

@@ -125,10 +125,7 @@ class AVBK_Disputes {
     private static function deliver(object $dispute, object $recipient, string $email, string $message, int $event_id): string|WP_Error {
         $id = (int) $dispute->id;
 
-        $from = sanitize_email(get_option('avbk_penningmeester_email', 'penningmeester@avphilipsvanhorne.nl'));
-        if (!is_email($from)) {
-            $from = 'penningmeester@avphilipsvanhorne.nl';
-        }
+        $from = avbk_role_email('penningmeester');
         [$subject, $body] = self::reply_mail($dispute, $recipient, $message);
         $force_from = static fn($current) => $from;
         $force_name = static fn($current) => 'AV-PvH Penningmeester';

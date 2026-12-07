@@ -110,7 +110,7 @@ class AVBK_Congress implements AVBK_Component {
                     <p class="avbk-congress-qr-hint">Gebruik de QR code met de scan functie in je <strong>bankieren app</strong> (niet met de camera app) om de betaling klaar te zetten.<br><?php echo esc_html(AVBK_QR::UNSUPPORTED_BANKS_NOTE); ?></p>
                     <p class="avbk-congress-qr-ref">Gebruik bij een handmatige overschrijving de referentie:<br><code><?php echo esc_html(AVBK_QR::manual_reference((int) $reg->member_id, $fee_item)); ?></code></p>
                 <?php elseif ($remaining > 0.005) : ?>
-                    <p>Er kon geen QR-code worden gegenereerd. Neem contact op met de penningmeester (<?php echo esc_html(get_option('avbk_penningmeester_email', 'info@avphilipsvanhorne.nl')); ?>) om te betalen.</p>
+                    <p>Er kon geen QR-code worden gegenereerd. Neem contact op met de penningmeester (<?php echo esc_html(avbk_role_email('penningmeester')); ?>) om te betalen.</p>
                 <?php endif; ?>
             <?php else : ?>
                 <p>Er is nog geen bedrag geregistreerd voor je aanmelding. Neem contact op met de penningmeester als je vragen hebt over de betaling.</p>

@@ -5,6 +5,10 @@
  * and the Uitgaven page shows the choice. Fictional data only.
  */
 define('ABSPATH', __DIR__ . '/');
+// WordPress stand-ins avbk_role_email() needs, when this test has none of its own.
+if (!function_exists('sanitize_email')) { function sanitize_email($v) { return trim((string) $v); } }
+if (!function_exists('is_email')) { function is_email($v) { return filter_var($v, FILTER_VALIDATE_EMAIL) !== false; } }
+if (!function_exists('wp_parse_url')) { function wp_parse_url($url) { return parse_url($url); } }
 final class Redirected extends Exception {}
 function add_action(...$args): void {}
 function remove_action(...$args): void {}
@@ -122,7 +126,7 @@ check(AVBK_Document_Requests::member_page_url(71) === 'https://example.test/lede
 $url = request(5, 71);
 check(str_contains($url, 'document_requested=mailed') && str_ends_with($url, '#tx-5'), 'Request saved and mailed');
 check(AVBK_DB::$requests[5]->member_id === 71, 'For the chosen member, not the first account holder');
-check(count($GLOBALS['mails']) === 1 && $GLOBALS['mails'][0]['to'] === 'anna@example.test' && in_array('Reply-To: penningmeester@avphilipsvanhorne.nl', $GLOBALS['mails'][0]['headers'], true), 'Mailed to the member, replies to the penningmeester');
+check(count($GLOBALS['mails']) === 1 && $GLOBALS['mails'][0]['to'] === 'anna@example.test' && in_array('Reply-To: info@example.test', $GLOBALS['mails'][0]['headers'], true), 'Mailed to the member, replies to the penningmeester');
 check(($GLOBALS['logged_mails'] ?? []) === ['document_request'], 'Logged in Verzonden mails as Bon opvragen');
 
 check(str_contains(request(6, 73), 'document_requested=no_address'), 'No usable address: asked, not mailed');

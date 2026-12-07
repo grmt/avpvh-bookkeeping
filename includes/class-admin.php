@@ -393,7 +393,7 @@ class AVBK_Admin implements AVBK_Component {
     private function maybe_send_donation_emails(array $rows, string $transaction_date, string $context_label): void {
         $context_label = $context_label !== '' ? $context_label : 'jouw betaling';
         $penningmeester_name = get_option('avbk_penningmeester_name', 'de penningmeester');
-        $penningmeester_email = get_option('avbk_penningmeester_email', 'info@avphilipsvanhorne.nl');
+        $penningmeester_email = avbk_role_email('penningmeester');
 
         foreach ($rows as $row) {
             if (empty($row['donation_email']) || (int) $row['member_id'] <= 0 || (float) $row['amount'] <= 0) {
@@ -1499,10 +1499,7 @@ class AVBK_Admin implements AVBK_Component {
             self::DETAILS_PLACEHOLDER => $default_details_html,
             self::QR_PLACEHOLDER => $qr_block,
         ]);
-        $from_email = sanitize_email(get_option('avbk_penningmeester_email', 'penningmeester@avphilipsvanhorne.nl'));
-        if (!is_email($from_email)) {
-            $from_email = 'penningmeester@avphilipsvanhorne.nl';
-        }
+        $from_email = avbk_role_email('penningmeester');
         $embed_qr = static function ($phpmailer) use ($qr_png, $qr_cid, $decoded_qr_image, $custom_qr_cid, $custom_qr_image_mime): void {
             if ($qr_png && is_object($phpmailer) && method_exists($phpmailer, 'addStringEmbeddedImage')) {
                 $phpmailer->addStringEmbeddedImage($qr_png, $qr_cid, 'betaling-qr.png', 'base64', 'image/png');
@@ -2385,10 +2382,7 @@ class AVBK_Admin implements AVBK_Component {
 
     /** Sends a mail from the penningmeester to a member, logged as $kind. @return string|null The mailer's error, null when sent. */
     private static function send_penningmeester_mail(object $member, string $subject, string $body, string $kind = 'payment_request'): ?string {
-        $from_email = sanitize_email(get_option('avbk_penningmeester_email', 'penningmeester@avphilipsvanhorne.nl'));
-        if (!is_email($from_email)) {
-            $from_email = 'penningmeester@avphilipsvanhorne.nl';
-        }
+        $from_email = avbk_role_email('penningmeester');
         $force_sender = static function ($phpmailer) use ($from_email): void {
             if (is_object($phpmailer) && method_exists($phpmailer, 'setFrom')) {
                 try {
@@ -2917,7 +2911,7 @@ class AVBK_Admin implements AVBK_Component {
         update_option('avbk_club_iban', strtoupper(str_replace(' ', '', sanitize_text_field(wp_unslash($_POST['club_iban'] ?? '')))));
         update_option('avbk_club_name', sanitize_text_field(wp_unslash($_POST['club_name'] ?? '')));
         update_option('avbk_reference_prefix', sanitize_text_field(wp_unslash($_POST['reference_prefix'] ?? 'PVH')));
-        update_option('avbk_penningmeester_email', sanitize_email(wp_unslash($_POST['penningmeester_email'] ?? '')) ?: 'info@avphilipsvanhorne.nl');
+        update_option('avbk_penningmeester_email', sanitize_email(wp_unslash($_POST['penningmeester_email'] ?? '')));
         update_option('avbk_penningmeester_name', sanitize_text_field(wp_unslash($_POST['penningmeester_name'] ?? '')) ?: 'de penningmeester');
         update_option('avbk_receipt_inbox_email', sanitize_email(wp_unslash($_POST['receipt_inbox_email'] ?? '')));
         update_option('avbk_payment_email_login_help', !empty($_POST['payment_email_login_help']) ? 1 : 0);

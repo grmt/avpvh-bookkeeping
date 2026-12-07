@@ -22,6 +22,50 @@ const AVBK_MAIL_KINDS = [
 ];
 
 /**
+ * Where a role's mail goes: 'info' (general contact), 'penningmeester'
+ * (treasurer) or 'declaraties' (mailed-in receipts).
+ *
+ * The roles and their addresses belong to avpvh-members
+ * (AVPVH_Roles::role_email()); without it, the 'avpvh_role_email' filter
+ * can supply one. Until a site has the address in avpvh-members, the old
+ * bookkeeping settings for the treasurer and the receipt inbox still count.
+ *
+ * With $fallback, a role without an address of its own falls back:
+ * declaraties -> penningmeester -> info -> info@<the site's domain>.
+ * Without it, '' when the role has no address of its own (so the receipt
+ * tip only shows for a mailbox that really exists).
+ */
+function avbk_role_email(string $role, bool $fallback = true): string {
+    $email = '';
+    if (class_exists('AVPVH_Roles') && method_exists('AVPVH_Roles', 'role_email')) {
+        $email = (string) AVPVH_Roles::role_email($role);
+    }
+    if ($email === '' && function_exists('apply_filters')) {
+        $email = (string) apply_filters('avpvh_role_email', '', $role);
+    }
+    if ($email === '') {
+        $legacy = ['penningmeester' => 'avbk_penningmeester_email', 'declaraties' => 'avbk_receipt_inbox_email'];
+        $email = isset($legacy[$role]) ? (string) get_option($legacy[$role], '') : '';
+    }
+    $email = trim(sanitize_email($email));
+    if ($email !== '' && is_email($email)) {
+        return $email;
+    }
+    if (!$fallback) {
+        return '';
+    }
+    $next = ['declaraties' => 'penningmeester', 'penningmeester' => 'info'];
+    return isset($next[$role]) ? avbk_role_email($next[$role]) : 'info@' . avbk_site_mail_domain();
+}
+
+/** The site's own domain for a default address: the host of home_url() without "www.". */
+function avbk_site_mail_domain(): string {
+    $parts = wp_parse_url(home_url('/'));
+    $host = strtolower((string) (is_array($parts) ? ($parts['host'] ?? '') : ''));
+    return preg_replace('/^www\./', '', $host) ?: 'localhost';
+}
+
+/**
  * wp_mail() for the plugin's own mails, logged in Verzonden mails (the
  * kind, member, recipient, subject, body and outcome).
  *

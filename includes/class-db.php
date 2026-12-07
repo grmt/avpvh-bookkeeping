@@ -6372,7 +6372,7 @@ class AVBK_DB {
         // Optional notification email to the customer
         $mail_sent = null;
         if ($send_email && $mail && !empty($order->email) && is_email($order->email)) {
-            $force_from = static fn() => 'info@avphilipsvanhorne.nl';
+            $force_from = static fn() => avbk_role_email('info');
             $force_from_name = static fn() => 'AV Philips van Horne';
             add_filter('wp_mail_from', $force_from, PHP_INT_MAX);
             add_filter('wp_mail_from_name', $force_from_name, PHP_INT_MAX);
@@ -6403,7 +6403,7 @@ class AVBK_DB {
             . '<p>Beste ' . esc_html($first_name) . ',</p>'
             . '<p>Hierbij bevestigen we dat je bestelling (#' . (int) $order->id . ') voor <strong>' . esc_html($item_description) . '</strong> is geannuleerd.'
             . ($nothing_paid ? ' Je hoeft hiervoor dus niets te betalen.' : '') . '</p>'
-            . '<p>Mocht je hier vragen over hebben, neem dan gerust contact op met de penningmeester via <a href="mailto:info@avphilipsvanhorne.nl" style="color: #2271b1; text-decoration: underline;">info@avphilipsvanhorne.nl</a>.</p>'
+            . '<p>Mocht je hier vragen over hebben, neem dan gerust contact op met de penningmeester via <a href="mailto:' . esc_attr(avbk_role_email('penningmeester')) . '" style="color: #2271b1; text-decoration: underline;">' . esc_html(avbk_role_email('penningmeester')) . '</a>.</p>'
             . '<hr style="border: 0; border-top: 1px solid #dcdcde; margin: 30px 0 20px;">'
             . '<p style="font-size: 13px; color: #646970;">'
             . 'Met vriendelijke groet,<br>'

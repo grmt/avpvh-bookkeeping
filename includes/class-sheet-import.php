@@ -607,7 +607,7 @@ class AVBK_Sheet_Import {
 
     /**
      * A shared surname alone is not enough: a household account
-     * ("jansenfamilie@gmail.com" used by Anna Jansen, her partner Bram
+     * ("familie@example.org" used by Anna Jansen, her partner Bram
      * Vries, and their kids) has several real, distinct people behind one
      * e-mail who all legitimately share that surname — matching on any
      * token (including the surname) let "Bram Vries"/"Cas Vries" both

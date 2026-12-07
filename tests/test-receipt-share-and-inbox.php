@@ -15,6 +15,10 @@ function wp_tempnam($prefix = '') {
 }
 PHP);
 define('ABSPATH', $avbk_test_root . '/');
+// WordPress stand-ins avbk_role_email() needs, when this test has none of its own.
+if (!function_exists('sanitize_email')) { function sanitize_email($v) { return trim((string) $v); } }
+if (!function_exists('is_email')) { function is_email($v) { return filter_var($v, FILTER_VALIDATE_EMAIL) !== false; } }
+if (!function_exists('wp_parse_url')) { function wp_parse_url($url) { return parse_url($url); } }
 define('AVBK_PLUGIN_DIR', dirname(__DIR__) . '/');
 define('AVBK_PLUGIN_URL', 'https://example.test/wp-content/plugins/avpvh-bookkeeping/');
 define('AVBK_RECEIPTS_DIR', sys_get_temp_dir() . '/avbk-share-inbox-test-' . getmypid());

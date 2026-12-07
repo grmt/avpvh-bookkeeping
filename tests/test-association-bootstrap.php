@@ -1,6 +1,11 @@
 <?php
 /** Association bootstrap: with avpvh-members present, all association components load and register cleanly. */
 define('ABSPATH', __DIR__ . '/');
+// WordPress stand-ins avbk_role_email() needs, when this test has none of its own.
+if (!function_exists('sanitize_email')) { function sanitize_email($v) { return trim((string) $v); } }
+if (!function_exists('is_email')) { function is_email($v) { return filter_var($v, FILTER_VALIDATE_EMAIL) !== false; } }
+if (!function_exists('wp_parse_url')) { function wp_parse_url($url) { return parse_url($url); } }
+if (!function_exists('home_url')) { function home_url($path = '') { return 'https://example.test' . $path; } }
 define('HOUR_IN_SECONDS', 3600);
 define('DAY_IN_SECONDS', 86400);
 $GLOBALS['hooks'] = [];
