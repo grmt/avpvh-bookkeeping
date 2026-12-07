@@ -69,6 +69,7 @@ final class AVBK_DB {
     public static function get_reimbursement_candidates(): array { return []; }
     public static function get_expense_categories(): array { return ['Attenties']; }
     public static function get_payable_members(): array { return array_values($GLOBALS['member_rows']); }
+    public static function get_all_disputes(): array { return [(object) ['id' => 3, 'member_id' => 71, 'submitted_by_member_id' => 71, 'subject' => 'Dubbele betaling', 'created_at' => '2026-10-11 08:00:00']]; }
     public static function get_returned_payment_candidates(object $tx): array { return []; }
     public static function find_member_id_by_iban(string $iban): ?int { return $iban === 'NL00TEST0000000001' ? 72 : null; }
     public static function log_mail(array $row): void { $GLOBALS['logged_mails'][] = $row['kind']; }
@@ -166,12 +167,25 @@ ob_start();
 avbk_render_expenses_open(0, 0);
 $page = ob_get_clean();
 check(substr_count($page, '<template id="avbk-expense-members"><optgroup label="Alle leden">') === 1 && substr_count($page, 'value="73"') === 1, 'All members once per page');
+check(substr_count($page, '<template id="avbk-expense-disputes"><optgroup label="Alle berichten">') === 1, 'All conversations once per page');
+check(str_contains($page, '<optgroup label="Berichten van dit lid">') && str_contains($page, '#3 — Dubbele betaling — Anna Jansen — 11-10-2026'), 'Member conversations are suggested on the open expense form');
+check(str_contains($page, 'page=avbk-disputes&dispute_id=3#avbk-dispute-3" target="_blank" rel="noopener">bericht #3 (Dubbele betaling)</a>'), 'Open expense form offers a clickable link to read the suggested conversation');
+check(avbk_expense_disputes_for_members(AVBK_DB::get_all_disputes(), []) === [], 'No suggested members yields no suggested conversations');
 check(str_contains($page, 'name="member_id"') && str_contains($page, 'Bon opvragen'), 'The payment offers the request');
 check(str_contains($page, 'Deze rekening hoort bij een lid') && str_contains($page, 'member_id=72&refund_tx=5">Koppel die bij het lid</a>'), "An account of one member links to that member's refunds");
 check(str_contains($page, 'Gebruik dan Terugbetalen bij <a href="https://example.test/wp-admin/admin.php?page=avbk-members&member_id=72&refund_tx=5">Bram Jansen</a> of <a href="https://example.test/wp-admin/admin.php?page=avbk-members&member_id=71&refund_tx=5">Anna Jansen</a>.'), 'No returned payment found: links to Terugbetalen of each account holder');
 check(str_contains(avbk_expense_refund_links([], 7), 'via het <a href="https://example.test/wp-admin/admin.php?page=avbk-members">Ledenoverzicht</a>'), 'Nobody known: a link to the Ledenoverzicht');
 check(substr_count(avbk_expense_refund_links([$GLOBALS['member_rows'][71]], 7), '<a ') === 1 && !str_contains(avbk_expense_refund_links([$GLOBALS['member_rows'][71]], 7), ' of '), 'One member: one link');
 check(str_contains(avbk_expense_refund_links(array_values($GLOBALS['member_rows']), 7), 'Anna Jansen</a>, <a'), 'Three members: a list ending in "of"');
+
+// Returned-payment candidates: same account vs another account with the same amount, plus duplicate-marked
+$same_account_candidate = (object) ['id' => 81, 'transaction_date' => '2026-03-20', 'amount' => 32.0, 'counterparty_iban' => 'NL00TEST0000000001', 'counterparty_name' => 'A. Jansen', 'description' => 'T-shirts'];
+$other_account_candidate = (object) ['id' => 82, 'transaction_date' => '2026-03-19', 'amount' => 32.0, 'counterparty_iban' => 'NL00TEST0000000099', 'counterparty_name' => 'B. Jansen', 'description' => 'T-shirts', 'status' => 'duplicate', 'duplicate_of' => 80];
+ob_start();
+avbk_render_expense_returned_field('avbk-expense-5', [$same_account_candidate, $other_account_candidate], 32.0, 'via het Ledenoverzicht', 'NL00TEST0000000001');
+$returned_html = (string) ob_get_clean();
+check(str_contains($returned_html, '#81 — 20-03-2026 — € 32,00 — T-shirts · zelfde bedrag</option>'), 'Same-account candidate keeps compact label');
+check(str_contains($returned_html, '#82 — 19-03-2026 — € 32,00 — B. Jansen — T-shirts · zelfde bedrag · andere rekening · als duplicaat gemarkeerd</option>'), 'Other-account duplicate-marked candidate shows counterparty name, andere rekening and als duplicaat gemarkeerd');
 
 // Notices
 foreach (['mailed' => 'notice-success', 'not_mailed' => 'mail is niet verstuurd', 'no_address' => 'geen bruikbaar e-mailadres', 'odd' => 'heeft een mail gekregen'] as $outcome => $expected) {

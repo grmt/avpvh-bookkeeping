@@ -49,6 +49,7 @@ function esc_attr($value): string { return esc_html($value); }
 function esc_textarea($value): string { return esc_html($value); }
 function esc_url($value): string { return esc_attr($value); }
 function mysql2date($format, $value): string { return $value; }
+function wp_date($format, $timestamp): string { return gmdate($format, $timestamp); }
 function avpvh_format_name($member, $format = ''): string { return 'Lid ' . $member->id; }
 function get_userdata($id): object { return (object) ['display_name' => 'Behandelaar']; }
 function wp_nonce_field($action): void { echo '<input type="hidden" name="_wpnonce" value="test-nonce">'; }
@@ -65,6 +66,7 @@ class AVBK_Dispute_Test_DB {
     public int $insert_id = 0;
     public array $disputes = [];
     public array $events = [];
+    public array $expenses = [];
     public bool $fail_insert = false;
     public bool $fail_update = false;
     public bool $fail_delivery = false;
@@ -81,6 +83,10 @@ class AVBK_Dispute_Test_DB {
         return null;
     }
     public function get_results($sql): array {
+        if (str_contains($sql, 'avb_expenses')) {
+            preg_match('/e\.dispute_id = (\d+)/', $sql, $match);
+            return array_map(fn($expense) => (object) $expense, array_values(array_filter($this->expenses, fn($e) => $e['dispute_id'] === (int) ($match[1] ?? 0))));
+        }
         if (str_contains($sql, 'avb_dispute_events')) {
             preg_match('/dispute_id = (\d+)/', $sql, $match);
             return array_map(fn($event) => (object) $event, array_values(array_filter($this->events, fn($e) => $e['dispute_id'] === (int) ($match[1] ?? 0))));
@@ -183,6 +189,7 @@ echo "All dispute checks passed; no real email sent.\n";
 
 reset_case();
 $wpdb->disputes[1]['message'] = "Fictieve vraag over het overzicht.\n<script>alert('test')</script>";
+$wpdb->expenses = [['id' => 14, 'transaction_id' => 287, 'related_transaction_id' => 255, 'dispute_id' => 1, 'kind' => 'returned_payment', 'transaction_date' => '2026-11-12', 'amount' => 32.0, 'counterparty_name' => 'A. Jansen', 'second_approved_by' => null]];
 act('note', 'Gecontroleerd in het overzicht.');
 act('reply', 'Bedankt voor je bericht. De betaling is verwerkt.');
 $_GET = ['dispute_id' => 1];
@@ -195,6 +202,13 @@ check(str_contains($html, 'Antwoord versturen') && str_contains($html, 'Notitie 
 check(strpos($html, 'Fictieve vraag') < strpos($html, 'Gecontroleerd in het overzicht') && strpos($html, 'Gecontroleerd') < strpos($html, 'Bedankt voor je bericht'), 'conversation in order: question, note, answer');
 check(str_contains($html, 'Wacht op het lid'), 'after an answer it is the member\'s turn');
 check(str_contains($html, 'submitter@example.test') && str_contains($html, 'Behandelaar'), 'recipient and action author visible');
+check(
+    str_contains($html, 'page=avbk-transactions&amp;show_all_years=1#tx-287">#287</a>')
+    && str_contains($html, 'page=avbk-expenses&amp;tab=explained&amp;year=2026#expense-14">uitgave</a>')
+    && str_contains($html, 'page=avbk-transactions&amp;show_all_years=1#tx-255">#255</a>')
+    && str_contains($html, 'page=avbk-second-approval#tx-287">tweede controle</a>'),
+    'linked expense shows backlinks to transaction, returned transaction, Uitgaven and Tweede controle'
+);
 if ($render_mode) {
     ob_end_clean();
     echo '<!doctype html><html lang="nl"><meta charset="utf-8"><link rel="stylesheet" href="file://' . AVBK_PLUGIN_DIR . 'assets/admin.css">';

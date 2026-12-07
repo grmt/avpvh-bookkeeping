@@ -26,6 +26,10 @@ defined('ABSPATH') || exit;
  *   'sheet_url'         => string, optional if sign-ups are imported via file upload instead
  *   'header_row'        => 1-based spreadsheet row containing the column headings
  *   'timestamp_column'  => spreadsheet column containing the form submission timestamp
+ *   'attendance_column' => optional column letter for a "Ben je erbij?" question —
+ *                          rows with an explicit negative ("Nee"/"No") skip
+ *                          participation and fee creation while still applying
+ *                          any configured newsletter answer for a matched member
  *   'match_activity_id' => optional related activity whose participants may
  *                          disambiguate a first-name-only source value
  *   'price_per_person'  => float, a flat amount charged to everyone matched (e.g. a congress ticket)
@@ -72,6 +76,7 @@ class AVBK_Sheet_Import {
         'header_row'       => 1,
         'last_data_row'    => 0,
         'timestamp_column' => '',
+        'attendance_column' => '',
         // 'mdy' (default) matches a Google Forms response timestamp, which
         // Google always writes as M/D/Y H:i:s regardless of the form's own
         // language. Only change this if the timestamp column comes from
@@ -209,11 +214,17 @@ class AVBK_Sheet_Import {
         $date_warnings = [];
         $description = self::fee_description($activity_id);
         $timestamp_format = $config['timestamp_format'] ?? 'mdy';
+        $attendance_column = (string) ($config['attendance_column'] ?? '');
 
         foreach ($data_rows as $cells) {
             $source_timestamp = self::cell($cells, (string) $config['timestamp_column']);
+            $attending = $attendance_column === '' || self::is_attending_answer(self::cell($cells, $attendance_column));
             foreach (self::attendees_in_row($cells, $slots, $source_timestamp, $timestamp_format) as $attendee) {
                 if (self::is_ignored_source_identity($config, $attendee['name'], $attendee['email'])) {
+                    continue;
+                }
+                if (!$attending) {
+                    self::apply_non_attendee_newsletter($attendee, $config, $matching_activity_ids);
                     continue;
                 }
                 $member = self::find_match($attendee['name'], $attendee['email'], $matching_activity_ids);
@@ -555,6 +566,31 @@ class AVBK_Sheet_Import {
         $normalized = strtolower(remove_accents(trim($raw)));
         $negative = ['', 'nee', 'no', 'n', 'nvt', 'n.v.t.', '0', 'false'];
         return !in_array($normalized, $negative, true);
+    }
+
+    /**
+     * Whether a row's attendance-column answer means the person is attending.
+     * Blank or anything not explicitly negative counts as attending so custom
+     * affirmative options (e.g. "Ja, alleen avond") still import normally.
+     */
+    public static function is_attending_answer(string $raw): bool {
+        $normalized = strtolower(remove_accents(trim($raw)));
+        if ($normalized === '') {
+            return true;
+        }
+        return !preg_match('/^(?:nee|no|niet|n|0|false)(?:$|[\s,.;:!])/i', $normalized);
+    }
+
+    /** Someone who answered "Nee" on attendance still gets their newsletter opt-in applied when matched. */
+    private static function apply_non_attendee_newsletter(array $attendee, array $config, array $matching_activity_ids): void {
+        if ($attendee['newsletter'] === null) {
+            return;
+        }
+        $member = self::find_match($attendee['name'], $attendee['email'], $matching_activity_ids)
+            ?? self::find_saved_match($config, $attendee['name'], $attendee['email']);
+        if ($member) {
+            AVPVH_DB::set_member_flag_by_slug((int) $member->id, 'nieuwsbrief', $attendee['newsletter']);
+        }
     }
 
     /**

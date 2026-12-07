@@ -83,11 +83,13 @@ class AVBK_Expense_Edits implements AVBK_Component {
         if ($rejection !== null) {
             return $rejection;
         }
+        $dispute_id = !empty($input['dispute_id']) && AVBK_DB::get_dispute((int) $input['dispute_id']) ? (int) $input['dispute_id'] : 0;
         $data = [
             'kind'        => $kind,
             'category'    => $input['category'],
             'supplier'    => $input['supplier'],
             'activity_id' => $input['activity_id'] ?: null,
+            'dispute_id'  => $dispute_id ?: null,
             'note'        => $input['note'],
         ];
         $document = isset($upload['tmp']) ? AVBK_Documents::store($upload['tmp'], $upload['ext'], 'expense') : '';

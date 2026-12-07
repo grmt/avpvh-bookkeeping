@@ -1281,6 +1281,19 @@ class AVBK_DB {
         if (version_compare($version, '1.58', '<') && self::install_reimbursement_draft_schema()) {
             update_option('avbk_db_version', '1.58');
         }
+        if (version_compare($version, '1.59', '<') && self::install_expense_dispute_schema()) {
+            update_option('avbk_db_version', '1.59');
+        }
+    }
+
+    /** Uitgaven: allow linking an explained outgoing payment to a member conversation/complaint (avb_disputes). */
+    private static function install_expense_dispute_schema(): bool {
+        global $wpdb;
+        $table = "{$wpdb->prefix}avb_expenses";
+        if (!$wpdb->get_row("SHOW COLUMNS FROM $table LIKE 'dispute_id'")) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name only.
+            $wpdb->query("ALTER TABLE $table ADD COLUMN dispute_id INT UNSIGNED NULL AFTER reimbursement_id, ADD KEY dispute_id (dispute_id)"); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- fixed DDL.
+        }
+        return (bool) $wpdb->get_row("SHOW COLUMNS FROM $table LIKE 'dispute_id'"); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name only.
     }
 
     /** Declaraties: allow saving an in-progress declaration as a 'draft' before submitting. */
@@ -1476,6 +1489,7 @@ class AVBK_DB {
             related_transaction_id INT UNSIGNED NULL,
             related_previous VARCHAR(60) NOT NULL DEFAULT '',
             reimbursement_id INT UNSIGNED NULL,
+            dispute_id INT UNSIGNED NULL,
             reimbursement_marked_paid TINYINT(1) UNSIGNED NOT NULL DEFAULT 0,
             note VARCHAR(500) NOT NULL DEFAULT '',
             document_path VARCHAR(255) NOT NULL DEFAULT '',
@@ -1487,7 +1501,8 @@ class AVBK_DB {
             KEY kind (kind),
             KEY activity_id (activity_id),
             KEY related_transaction_id (related_transaction_id),
-            KEY reimbursement_id (reimbursement_id)
+            KEY reimbursement_id (reimbursement_id),
+            KEY dispute_id (dispute_id)
         ) {$wpdb->get_charset_collate()};");
         return self::table_exists('avb_expenses');
     }
@@ -3214,6 +3229,30 @@ class AVBK_DB {
         return $wpdb->update("{$wpdb->prefix}avb_dispute_events", ['delivery_status' => $status], ['id' => $event_id]) !== false;
     }
 
+    /** @return object[] All conversations (open and resolved), newest first, for linking to an expense. */
+    public static function get_all_disputes(): array {
+        global $wpdb;
+        return $wpdb->get_results(
+            "SELECT * FROM {$wpdb->prefix}avb_disputes ORDER BY COALESCE(last_message_at, created_at) DESC, id DESC LIMIT 200"
+        ) ?: [];
+    }
+
+    /** @return object[] Explained outgoing transactions linked to a conversation/complaint. */
+    public static function get_expenses_for_dispute(int $dispute_id): array {
+        global $wpdb;
+        if (!$dispute_id) {
+            return [];
+        }
+        return $wpdb->get_results($wpdb->prepare(
+            "SELECT e.id, e.transaction_id, e.related_transaction_id, e.kind, t.transaction_date, t.amount, t.counterparty_name, t.second_approved_by
+             FROM {$wpdb->prefix}avb_expenses e
+             JOIN {$wpdb->prefix}avb_transactions t ON t.id = e.transaction_id
+             WHERE e.dispute_id = %d
+             ORDER BY t.transaction_date DESC, e.id DESC",
+            $dispute_id
+        )) ?: [];
+    }
+
     public static function get_disputes(string $status = 'open'): array {
         global $wpdb;
         return $wpdb->get_results($wpdb->prepare(
@@ -4848,8 +4887,13 @@ class AVBK_DB {
         $related = $related_id ? self::get_transaction($related_id) : null;
         $reimbursement_id = (int) ($data['reimbursement_id'] ?? 0);
         $reimbursement = $reimbursement_id ? self::get_reimbursement($reimbursement_id) : null;
+        $related_previous = '';
+        if ($related) {
+            $related_previous = $related->status . ':' . $related->ignore_reason
+                . (!empty($related->duplicate_of) ? ':' . (int) $related->duplicate_of : '');
+        }
         $inserted = $wpdb->insert("{$wpdb->prefix}avb_expenses", $data + [
-            'related_previous'          => $related ? $related->status . ':' . $related->ignore_reason : '',
+            'related_previous'          => $related_previous,
             'reimbursement_marked_paid' => $reimbursement && $reimbursement->status === 'pending' ? 1 : 0,
             'created_by'                => $user_id,
             'created_at'                => current_time('mysql'),
@@ -4865,18 +4909,18 @@ class AVBK_DB {
             ['id' => $transaction_id]
         );
         if ($related) {
-            $wpdb->update("{$wpdb->prefix}avb_transactions", ['status' => 'ignored', 'ignore_reason' => 'returned'], ['id' => $related_id]);
+            $wpdb->update("{$wpdb->prefix}avb_transactions", ['status' => 'ignored', 'ignore_reason' => 'returned', 'duplicate_of' => null], ['id' => $related_id]);
         }
         if ($reimbursement && $reimbursement->status === 'pending') {
             self::mark_reimbursement_paid($reimbursement_id, (int) $user_id);
         }
-        self::audit('expense.added', 'transaction', $transaction_id, ['expense_id' => $expense_id, 'kind' => (string) $data['kind'], 'related_transaction_id' => $related_id ?: null, 'reimbursement_id' => $reimbursement_id ?: null]);
+        self::audit('expense.added', 'transaction', $transaction_id, ['expense_id' => $expense_id, 'kind' => (string) $data['kind'], 'related_transaction_id' => $related_id ?: null, 'reimbursement_id' => $reimbursement_id ?: null, 'dispute_id' => !empty($data['dispute_id']) ? (int) $data['dispute_id'] : null]);
         return $expense_id;
     }
 
     /**
      * Changes an explanation's own fields (kind, category, supplier,
-     * activity, note, document). A change takes back an earlier Tweede
+     * activity, dispute, note, document). A change takes back an earlier Tweede
      * controle: what was approved is no longer what is there.
      *
      * @param array<string, mixed> $data Only the fields that change.
@@ -4884,7 +4928,7 @@ class AVBK_DB {
     public static function update_expense(int $expense_id, array $data): bool {
         global $wpdb;
         $expense = self::get_expense($expense_id);
-        $data = array_intersect_key($data, array_flip(['kind', 'category', 'supplier', 'activity_id', 'note', 'document_path', 'document_name']));
+        $data = array_intersect_key($data, array_flip(['kind', 'category', 'supplier', 'activity_id', 'dispute_id', 'note', 'document_path', 'document_name']));
         if (!$expense || !$data) {
             return false;
         }
@@ -4917,8 +4961,12 @@ class AVBK_DB {
             ['id' => (int) $expense->transaction_id]
         );
         if ($expense->related_transaction_id && str_contains($expense->related_previous, ':')) {
-            [$status, $reason] = explode(':', $expense->related_previous, 2);
-            $wpdb->update("{$wpdb->prefix}avb_transactions", ['status' => $status, 'ignore_reason' => $reason], ['id' => (int) $expense->related_transaction_id]);
+            $parts = explode(':', $expense->related_previous, 3);
+            $restore = ['status' => $parts[0], 'ignore_reason' => $parts[1]];
+            if (isset($parts[2]) && (int) $parts[2] > 0) {
+                $restore['duplicate_of'] = (int) $parts[2];
+            }
+            $wpdb->update("{$wpdb->prefix}avb_transactions", $restore, ['id' => (int) $expense->related_transaction_id]);
         }
         if ($expense->reimbursement_id && $expense->reimbursement_marked_paid) {
             $wpdb->update("{$wpdb->prefix}avb_reimbursements", ['status' => 'pending', 'paid_at' => null, 'paid_by' => null, 'decided_at' => null], ['id' => (int) $expense->reimbursement_id]);
@@ -5123,21 +5171,43 @@ class AVBK_DB {
     }
 
     /** @return object[] Incoming payments from the same account, before the outgoing one, not allocated and not sent back yet. */
+    /** @return object[] Earlier unallocated incoming payments (including ones marked as duplicate) from the same account or with the same amount, not already explained as returned. */
     public static function get_returned_payment_candidates(object $outgoing): array {
         global $wpdb;
-        if (trim((string) $outgoing->counterparty_iban) === '') {
-            return [];
-        }
+        $iban = trim((string) $outgoing->counterparty_iban);
+        $amount = (float) $outgoing->amount;
         return $wpdb->get_results($wpdb->prepare(
-            "SELECT t.id, t.transaction_date, t.amount, t.status, t.ignore_reason, t.description
+            "SELECT t.id, t.transaction_date, t.amount, t.status, t.ignore_reason, t.duplicate_of, t.counterparty_name, t.counterparty_iban, t.description
              FROM {$wpdb->prefix}avb_transactions t
-             WHERE t.direction = 'in' AND t.duplicate_of IS NULL
-               AND t.status IN ('ignored', 'unmatched', 'suggested')
-               AND t.counterparty_iban = %s AND t.transaction_date <= %s
+             WHERE t.direction = 'in'
+               AND t.status IN ('ignored', 'unmatched', 'suggested', 'duplicate')
+               AND ((%s <> '' AND t.counterparty_iban = %s) OR ABS(t.amount - %f) < 0.005)
+               AND t.transaction_date <= %s
                AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}avb_expenses e WHERE e.related_transaction_id = t.id)
              ORDER BY t.transaction_date DESC LIMIT 20",
-            $outgoing->counterparty_iban,
+            $iban,
+            $iban,
+            $amount,
             $outgoing->transaction_date
+        )) ?: [];
+    }
+
+    /** @return object[] Unexplained outgoing transfers on or after an incoming payment with the same amount, for marking the incoming payment as already returned from Te controleren. */
+    public static function get_outgoing_return_candidates(object $incoming): array {
+        global $wpdb;
+        $amount = (float) $incoming->amount;
+        return $wpdb->get_results($wpdb->prepare(
+            "SELECT t.id, t.transaction_date, t.amount, t.status, t.counterparty_name, t.counterparty_iban, t.description
+             FROM {$wpdb->prefix}avb_transactions t
+             WHERE t.direction = 'out' AND t.duplicate_of IS NULL
+               AND t.status = 'ignored'
+               AND ABS(t.amount - %f) < 0.005
+               AND t.transaction_date >= %s
+               AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}avb_expenses e WHERE e.transaction_id = t.id)
+               AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}avb_refunds r WHERE r.transaction_id = t.id)
+             ORDER BY t.transaction_date ASC, t.id ASC LIMIT 20",
+            $amount,
+            $incoming->transaction_date
         )) ?: [];
     }
 

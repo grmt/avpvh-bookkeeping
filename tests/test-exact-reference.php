@@ -18,6 +18,7 @@ class AVPVH_DB {
 }
 class AVBK_DB {
     public static function get_unexplained_outgoing(int $min_year = 0): array { return []; }
+    public static function get_outgoing_return_candidates(object $incoming): array { return []; }
     public static array $fees = [];
     public static array $transactions = [];
     public static array $allocations = [];

@@ -11,6 +11,7 @@ $recipient = AVBK_Disputes::recipient($dispute);
 $email = $recipient ? (string) ($recipient->email ?? '') : '';
 $can_reply = (bool) is_email($email);
 $events = AVBK_DB::get_dispute_events((int) $dispute->id);
+$linked_expenses = AVBK_DB::get_expenses_for_dispute((int) $dispute->id);
 $fee_item = !empty($dispute->fee_item_id) ? AVBK_DB::get_fee_item((int) $dispute->fee_item_id) : null;
 $draft = get_transient('avbk_dispute_draft_' . get_current_user_id() . '_' . $dispute->id);
 $draft = is_array($draft) ? $draft : [];
@@ -31,12 +32,36 @@ $event_labels = ['reply' => 'Antwoord', 'member_message' => 'Bericht van', 'note
         <?php if (!empty($dispute->submitted_by_member_id) && $recipient && (int) $recipient->id !== (int) $dispute->member_id) : ?>
             · Ingediend door <?php echo esc_html(avpvh_format_name($recipient, 'list')); ?>
         <?php endif; ?>
+        <?php avbk_render_dispute_linked_expenses($linked_expenses); ?>
     </p>
     <?php avbk_render_dispute_history($dispute, $events, $event_labels); ?>
 
     <?php avbk_render_dispute_actions($focused, $draft, $can_reply, $recipient, $email, $dispute); ?>
 </article>
 <?php
+}
+
+/** Links from a conversation back to its linked bank transaction(s), Uitgaven row and Tweede controle. */
+function avbk_render_dispute_linked_expenses(array $linked_expenses): void {
+    foreach ($linked_expenses as $linked_expense) :
+        $tx_id = (int) $linked_expense->transaction_id;
+        $tx_url = add_query_arg(['page' => 'avbk-transactions', 'show_all_years' => '1'], admin_url('admin.php')) . '#tx-' . $tx_id;
+        $expense_year = (int) wp_date('Y', strtotime($linked_expense->transaction_date));
+        $expense_url = add_query_arg(['page' => 'avbk-expenses', 'tab' => 'explained', 'year' => $expense_year], admin_url('admin.php')) . '#expense-' . (int) $linked_expense->id;
+        ?>
+            · Transactie <a href="<?php echo esc_url($tx_url); ?>">#<?php echo esc_html($tx_id); ?></a>
+            (&euro; <?php echo esc_html(number_format((float) $linked_expense->amount, 2, ',', '.')); ?>, <?php echo esc_html(wp_date('d-m-Y', strtotime($linked_expense->transaction_date))); ?> &mdash;
+            <a href="<?php echo esc_url($expense_url); ?>">uitgave</a><?php
+            if (!empty($linked_expense->related_transaction_id)) :
+                $related_id = (int) $linked_expense->related_transaction_id;
+                $related_url = add_query_arg(['page' => 'avbk-transactions', 'show_all_years' => '1'], admin_url('admin.php')) . '#tx-' . $related_id;
+                ?>, teruggestort van <a href="<?php echo esc_url($related_url); ?>">#<?php echo esc_html($related_id); ?></a><?php
+            endif;
+            if (empty($linked_expense->second_approved_by)) :
+                $approval_url = add_query_arg(['page' => 'avbk-second-approval'], admin_url('admin.php')) . '#tx-' . $tx_id;
+                ?>, <a href="<?php echo esc_url($approval_url); ?>">tweede controle</a><?php
+            endif; ?>)
+        <?php endforeach;
 }
 
 /** The whole conversation, with internal notes and status changes, oldest first. */

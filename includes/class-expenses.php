@@ -39,8 +39,8 @@ class AVBK_Expenses implements AVBK_Component {
         'activity_id' => ['invoice', 'reimbursement', 'other'],
     ];
 
-    /** Statuses of an incoming payment that can be sent back: not allocated to fee items. */
-    public const RETURNABLE_STATUSES = ['ignored', 'unmatched', 'suggested'];
+    /** Statuses of an incoming payment that can be sent back: not allocated to fee items (including one previously marked as duplicate). */
+    public const RETURNABLE_STATUSES = ['ignored', 'unmatched', 'suggested', 'duplicate'];
 
     private const NO_ACCESS = 'Geen toegang.';
 
@@ -69,7 +69,7 @@ class AVBK_Expenses implements AVBK_Component {
             'invoice'          => self::first_failed(['no_supplier' => trim($facts['supplier'] ?? '') === '', 'no_document' => empty($facts['document'])]),
             'reimbursement'    => self::reimbursement_rejection($reimbursement, !empty($facts['document']), $amount),
             'returned_payment' => self::first_failed([
-                'no_related'        => !$related || $related->direction !== 'in' || !empty($related->duplicate_of),
+                'no_related'        => !$related || $related->direction !== 'in',
                 'related_allocated' => $related && !in_array($related->status, self::RETURNABLE_STATUSES, true),
                 'related_returned'  => !empty($facts['returned']),
                 'amount_mismatch'   => self::amount_differs($related, $amount),
@@ -105,14 +105,21 @@ class AVBK_Expenses implements AVBK_Component {
 
     /**
      * Incoming payments this outgoing one may send back: same amount first,
-     * then the most recent.
+     * then the same account when known, then the most recent.
      *
-     * @param object[] $payments Each with ->id, ->amount, ->transaction_date.
+     * @param object[] $payments Each with ->id, ->amount, ->transaction_date (and optionally ->counterparty_iban).
      * @return object[]
      */
-    public static function rank_returned_candidates(array $payments, float $amount): array {
-        usort($payments, static fn($a, $b) => [abs((float) $b->amount - $amount) < 0.005, $b->transaction_date, $b->id]
-            <=> [abs((float) $a->amount - $amount) < 0.005, $a->transaction_date, $a->id]);
+    public static function rank_returned_candidates(array $payments, float $amount, string $iban = ''): array {
+        $iban = strtoupper(str_replace(' ', '', $iban));
+        $key = static fn($p) => [
+            abs((float) $p->amount - $amount) < 0.005,
+            $iban !== '' && strtoupper(str_replace(' ', '', (string) ($p->counterparty_iban ?? ''))) === $iban,
+            empty($p->duplicate_of) && ($p->status ?? '') !== 'duplicate',
+            $p->transaction_date,
+            $p->id,
+        ];
+        usort($payments, static fn($a, $b) => $key($b) <=> $key($a));
         return $payments;
     }
 
@@ -137,6 +144,7 @@ class AVBK_Expenses implements AVBK_Component {
 
     public function register(): void {
         add_action('admin_post_avbk_explain_expense', [$this, 'handle_explain']);
+        add_action('admin_post_avbk_mark_transaction_returned', [$this, 'handle_mark_returned']);
         add_action('admin_post_avbk_remove_expense', [$this, 'handle_remove']);
         add_action('admin_post_avbk_view_expense_document', [$this, 'handle_view_document']);
     }
@@ -164,11 +172,36 @@ class AVBK_Expenses implements AVBK_Component {
         exit;
     }
 
+    /** Symmetric counterpart from Te controleren: marks an incoming payment as already returned via an outgoing transfer. */
+    public function handle_mark_returned(): void {
+        check_admin_referer('avbk_mark_transaction_returned');
+        if (!$this->can_manage()) {
+            wp_die(esc_html(self::NO_ACCESS), 403);
+        }
+        $incoming_id = (int) ($_POST['transaction_id'] ?? 0);
+        $outgoing_id = (int) ($_POST['outgoing_transaction_id'] ?? 0);
+        $rejection = $this->explain($outgoing_id, 'returned_payment', [
+            'supplier'               => '',
+            'category'               => '',
+            'note'                   => sanitize_textarea_field(wp_unslash($_POST['note'] ?? '')),
+            'activity_id'            => 0,
+            'dispute_id'             => (int) ($_POST['dispute_id'] ?? 0),
+            'reimbursement_id'       => 0,
+            'related_transaction_id' => $incoming_id,
+        ]);
+        if ($rejection !== null) {
+            avbk_log_failure('review mark returned', $rejection, ['transaction' => $incoming_id, 'outgoing' => $outgoing_id]);
+        }
+        $anchor = $rejection !== null ? '#tx-' . $incoming_id : '';
+        wp_safe_redirect(add_query_arg(['page' => 'avbk-review', 'returned_marked' => $rejection === null ? '1' : '0'], admin_url('admin.php')) . $anchor);
+        exit;
+    }
+
     /**
      * The posted fields, without those that don't belong to the kind.
      * Shared with AVBK_Expense_Edits.
      *
-     * @return array{supplier: string, category: string, note: string, activity_id: int, reimbursement_id: int, related_transaction_id: int}
+     * @return array{supplier: string, category: string, note: string, activity_id: int, dispute_id: int, reimbursement_id: int, related_transaction_id: int}
      */
     public static function posted_input(string $kind): array {
         // phpcs:disable WordPress.Security.NonceVerification.Missing -- handle_explain() and AVBK_Expense_Edits::handle_edit() checked the nonce.
@@ -177,6 +210,7 @@ class AVBK_Expenses implements AVBK_Component {
             'category'               => sanitize_text_field(wp_unslash($_POST['category'] ?? '')),
             'note'                   => sanitize_textarea_field(wp_unslash($_POST['note'] ?? '')),
             'activity_id'            => (int) ($_POST['activity_id'] ?? 0),
+            'dispute_id'             => (int) ($_POST['dispute_id'] ?? 0),
             'reimbursement_id'       => $kind === 'reimbursement' ? (int) ($_POST['reimbursement_id'] ?? 0) : 0,
             'related_transaction_id' => $kind === 'returned_payment' ? (int) ($_POST['related_transaction_id'] ?? 0) : 0,
         ];
@@ -235,6 +269,7 @@ class AVBK_Expenses implements AVBK_Component {
         if ($rejection !== null) {
             return $rejection;
         }
+        $dispute_id = !empty($input['dispute_id']) && AVBK_DB::get_dispute((int) $input['dispute_id']) ? (int) $input['dispute_id'] : 0;
         [$document, $document_name] = self::save_document($upload, $requested_document);
         $saved = AVBK_DB::insert_expense([
             'transaction_id'         => $transaction_id,
@@ -242,6 +277,7 @@ class AVBK_Expenses implements AVBK_Component {
             'category'               => $input['category'],
             'supplier'               => $input['supplier'],
             'activity_id'            => $input['activity_id'] ?: null,
+            'dispute_id'             => $dispute_id ?: null,
             'note'                   => $input['note'],
             'related_transaction_id' => $related_id ?: null,
             'reimbursement_id'       => $reimbursement_id ?: null,
@@ -284,6 +320,11 @@ class AVBK_Expenses implements AVBK_Component {
     /** Link that shows an expense's document to the penningmeester. */
     public static function document_url(object $expense): string {
         return add_query_arg(['action' => 'avbk_view_expense_document', 'id' => (int) $expense->id], admin_url('admin-post.php'));
+    }
+
+    /** Link to the conversation/complaint tied to an expense, on the Berichten page. */
+    public static function dispute_url(int $dispute_id): string {
+        return add_query_arg(['page' => 'avbk-disputes', 'dispute_id' => $dispute_id], admin_url('admin.php')) . '#avbk-dispute-' . $dispute_id;
     }
 
     /** One-line description of an explanation, for lists and Tweede controle. */

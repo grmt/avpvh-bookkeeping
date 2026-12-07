@@ -585,6 +585,8 @@ function avbk_render_review_queue_status_notices(): void {
         <div class="notice <?php echo $_GET['duplicate_marked'] === '1' ? 'notice-success' : 'notice-error'; ?>"><p><?php echo $_GET['duplicate_marked'] === '1' ? 'Transactie als dubbele betaling gemarkeerd.' : 'Transactie kon niet als dubbele betaling worden gemarkeerd.'; ?></p></div>
     <?php elseif (isset($_GET['duplicate_unmarked'])) : ?>
         <div class="notice notice-success"><p>Markering als dubbele betaling ongedaan gemaakt; de transactie staat weer hieronder.</p></div>
+    <?php elseif (isset($_GET['returned_marked'])) : ?>
+        <div class="notice <?php echo $_GET['returned_marked'] === '1' ? 'notice-success' : 'notice-error'; ?>"><p><?php echo $_GET['returned_marked'] === '1' ? 'Transactie gemarkeerd als teruggestort; de bijbehorende uitgaande betaling staat nu bij Uitgaven (Verantwoord) en Tweede controle.' : 'Transactie kon niet als teruggestort worden gemarkeerd.'; ?></p></div>
     <?php elseif (isset($_GET['restored'])) : ?>
         <div class="notice notice-success"><p>Genegeerde transactie is teruggezet voor controle.</p></div>
     <?php elseif (isset($_GET['recomputed'])) : ?>
@@ -782,5 +784,55 @@ function avbk_render_review_secondary_forms($tx, array $family_duplicates = []):
                 <?php submit_button('Markeer als dubbele betaling', 'secondary', 'submit', false); ?>
                 <span class="description">Deze betaling verdwijnt uit de controlelijst, maar blijft zichtbaar in Alle transacties als duplicaat.</span>
             </form>
+            <?php avbk_render_review_returned_form($tx); ?>
 <?php
+}
+
+/** Symmetric counterpart of Uitgaven -> Teruggestorte betaling: link an incoming payment to an already-imported outgoing refund transfer. */
+function avbk_render_review_returned_form(object $tx): void {
+    $raw_candidates = AVBK_DB::get_outgoing_return_candidates($tx);
+    if (!$raw_candidates) {
+        return;
+    }
+    $candidates = AVBK_Expenses::rank_returned_candidates(
+        $raw_candidates,
+        (float) $tx->amount,
+        (string) $tx->counterparty_iban
+    );
+    $incoming_iban = strtoupper(str_replace(' ', '', (string) $tx->counterparty_iban));
+    ?><form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="avbk-review-ignore-form">
+                <?php wp_nonce_field('avbk_mark_transaction_returned'); ?>
+                <input type="hidden" name="action" value="avbk_mark_transaction_returned">
+                <input type="hidden" name="transaction_id" value="<?php echo esc_attr($tx->id); ?>">
+                <label>Al teruggestort via:
+                    <select name="outgoing_transaction_id" style="max-width:34em" required>
+                        <?php foreach ($candidates as $out) : ?>
+                            <option value="<?php echo esc_attr($out->id); ?>"><?php echo esc_html(avbk_review_returned_option_label($out, $incoming_iban)); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
+                <input type="text" name="note" placeholder="Toelichting (optioneel)" style="width:18em" aria-label="Toelichting bij teruggestorte betaling">
+                <?php submit_button('Markeer als teruggestort', 'secondary', 'submit', false); ?>
+                <span class="description">Verwijdert deze betaling uit Te controleren en verantwoordt de gekozen uitgaande betaling als teruggestorte betaling (gaat naar Uitgaven en Tweede controle).</span>
+            </form>
+<?php
+}
+
+/** One option label for a candidate outgoing return transfer on Te controleren. */
+function avbk_review_returned_option_label(object $out, string $incoming_iban): string {
+    $out_iban = strtoupper(str_replace(' ', '', (string) ($out->counterparty_iban ?? '')));
+    $other_account = $incoming_iban !== '' && $out_iban !== '' && $out_iban !== $incoming_iban;
+    $parts = [
+        '#' . (int) $out->id,
+        wp_date('d-m-Y', strtotime($out->transaction_date)),
+        '€ ' . number_format((float) $out->amount, 2, ',', '.'),
+    ];
+    if (!empty($out->counterparty_name)) {
+        $parts[] = (string) $out->counterparty_name;
+    }
+    $desc = mb_strimwidth(AVBK_Matcher::strip_name_field((string) $out->description), 0, 50, '…');
+    if ($desc !== '') {
+        $parts[] = $desc;
+    }
+    return implode(' — ', $parts) . ($other_account ? ' · andere rekening' : '');
 }

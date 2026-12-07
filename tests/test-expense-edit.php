@@ -29,7 +29,9 @@ function selected($a, $b) { echo (string) $a === (string) $b ? ' selected' : '';
 final class AVPVH_Roles { public static function current_user_has_role($role) { return true; } }
 final class AVPVH_DB {
     public static function get_activities(): array { return [(object) ['id' => 3, 'name' => 'Kamp Zonneveld', 'year' => 2026]]; }
+    public static function get_member(int $id): ?object { return $id === 71 ? (object) ['id' => 71, 'first_name' => 'Anna', 'last_name' => 'Jansen'] : null; }
 }
+function avpvh_format_name($member, $style = '') { return $member->last_name . ', ' . $member->first_name; }
 final class AVBK_DB {
     public static array $expenses = [];
     public static array $updates = [];
@@ -41,6 +43,8 @@ final class AVBK_DB {
     }
     public static function get_expenses_for_year(int $year): array { return array_map(static fn($e) => (object) $e, array_values(self::$expenses)); }
     public static function get_expense_categories(): array { return ['Accommodatie']; }
+    public static function get_all_disputes(): array { return [(object) ['id' => 9, 'member_id' => 71, 'subject' => 'Dubbele betaling', 'created_at' => '2026-10-11 08:00:00']]; }
+    public static function get_dispute(int $id): ?object { return $id === 9 ? self::get_all_disputes()[0] : null; }
 }
 require dirname(__DIR__) . '/includes/class-expense-edits.php';
 require dirname(__DIR__) . '/admin/expenses.php';
@@ -52,10 +56,10 @@ function check(bool $ok, string $label): void {
     $failures += $ok ? 0 : 1;
 }
 
-$base = ['transaction_id' => 1, 'transaction_date' => '2026-01-19', 'amount' => 1273.84, 'counterparty_name' => 'Kampeerboerderij', 'kind' => 'other', 'category' => 'Accommodatie', 'supplier' => '', 'activity_id' => null, 'note' => 'tweede termijn', 'related_transaction_id' => null, 'reimbursement_id' => null, 'document_path' => '', 'second_approved_by' => 4];
+$base = ['transaction_id' => 1, 'transaction_date' => '2026-01-19', 'amount' => 1273.84, 'counterparty_name' => 'Kampeerboerderij', 'kind' => 'other', 'category' => 'Accommodatie', 'supplier' => '', 'activity_id' => null, 'dispute_id' => null, 'note' => 'tweede termijn', 'related_transaction_id' => null, 'reimbursement_id' => null, 'document_path' => '', 'second_approved_by' => 4];
 AVBK_DB::$expenses = [
     1 => ['id' => 1] + $base,
-    2 => ['id' => 2, 'transaction_id' => 2, 'transaction_date' => '2026-02-10', 'amount' => 110.0, 'counterparty_name' => 'A. Jansen', 'kind' => 'reimbursement', 'category' => 'Attenties', 'reimbursement_id' => 7, 'document_path' => 'expense-x.pdf', 'second_approved_by' => null, 'activity_id' => 3, 'note' => ''] + $base,
+    2 => ['id' => 2, 'transaction_id' => 2, 'transaction_date' => '2026-02-10', 'amount' => 110.0, 'counterparty_name' => 'A. Jansen', 'kind' => 'reimbursement', 'category' => 'Attenties', 'reimbursement_id' => 7, 'dispute_id' => 9, 'document_path' => 'expense-x.pdf', 'second_approved_by' => null, 'activity_id' => 3, 'note' => ''] + $base,
     3 => ['id' => 3, 'transaction_id' => 3, 'kind' => 'bank_costs', 'category' => '', 'amount' => 21.22, 'note' => ''] + $base,
 ];
 $other = AVBK_DB::get_expense(1);
@@ -85,9 +89,9 @@ function save(array $post): string {
     }
     return '';
 }
-$url = save(['expense_id' => 1, 'kind' => 'bank_costs', 'category' => 'Bankkosten', 'supplier' => 'X', 'note' => 'aangepast', 'activity_id' => 3, 'year' => 2026]);
+$url = save(['expense_id' => 1, 'kind' => 'bank_costs', 'category' => 'Bankkosten', 'supplier' => 'X', 'note' => 'aangepast', 'activity_id' => 3, 'dispute_id' => 9, 'year' => 2026]);
 check(str_contains($url, 'tab=explained') && str_contains($url, 'year=2026') && str_contains($url, 'updated=1') && str_ends_with($url, '#expense-1'), 'Saved: back to the row on Verantwoord');
-check(AVBK_DB::$updates[0] === [1, ['kind' => 'bank_costs', 'category' => 'Bankkosten', 'supplier' => '', 'activity_id' => null, 'note' => 'aangepast']], 'Fields that do not belong to the kind are cleared');
+check(AVBK_DB::$updates[0] === [1, ['kind' => 'bank_costs', 'category' => 'Bankkosten', 'supplier' => '', 'activity_id' => null, 'dispute_id' => 9, 'note' => 'aangepast']], 'Fields that do not belong to the kind are cleared, valid dispute_id is saved');
 check(str_contains(save(['expense_id' => 1, 'kind' => 'other', 'note' => '']), 'explain_failed=no_note'), 'A refused change is reported');
 check(str_contains(save(['expense_id' => 99, 'kind' => 'other']), 'explain_failed=not_found'), 'An unknown expense');
 AVBK_DB::$update_ok = false;
@@ -110,6 +114,9 @@ check(str_contains($html, 'data-value="3"'), 'with the chosen activity');
 check(str_contains($html, 'Kies alleen een bestand om het te vervangen'), 'An existing document can be replaced');
 check(str_contains($html, 'Een andere soort kies je door de verantwoording te verwijderen'), 'A linked expense says why its kind is fixed');
 check(substr_count($html, '<template id="avbk-expense-activities">') === 1, 'The activities once for the page');
+check(substr_count($html, '<template id="avbk-expense-disputes">') === 1, 'The conversations once for the page');
+check(str_contains($html, 'page=avbk-disputes&amp;dispute_id=9#avbk-dispute-9">bericht #9</a>') || str_contains($html, 'page=avbk-disputes&dispute_id=9#avbk-dispute-9">bericht #9</a>'), 'Linked conversation shows as a clickable link in Details');
+check(str_contains($html, 'data-options="avbk-expense-disputes" data-value="9"'), 'Edit form preserves the chosen conversation');
 
 // Notices
 foreach (['updated' => 'Verantwoording aangepast', 'explain_failed' => 'gekoppeld aan een declaratie'] as $key => $text) {
