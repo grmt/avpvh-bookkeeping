@@ -21,7 +21,7 @@ class AVBK_Receipt_Inbox {
     public const STATUS_OPTION = 'avbk_receipt_inbox_status';
 
     public static function address(): string {
-        return trim(sanitize_email((string) get_option(self::ADDRESS_OPTION, '')));
+        return avbk_role_email('declaraties', false);
     }
 
     /**

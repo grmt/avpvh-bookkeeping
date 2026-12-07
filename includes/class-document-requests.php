@@ -139,7 +139,7 @@ class AVBK_Document_Requests implements AVBK_Component {
             avbk_log_failure('document request mail', 'no_address', ['transaction' => (int) $tx->id]);
             return 'no_address';
         }
-        $from = sanitize_email(get_option('avbk_penningmeester_email', 'penningmeester@avphilipsvanhorne.nl'));
+        $from = avbk_role_email('penningmeester');
         $signature = sanitize_text_field(get_option('avbk_penningmeester_name', 'de penningmeester'));
         [$subject, $body] = self::request_mail($member, $tx, self::member_page_url((int) $member->id), $signature);
         $headers = ['Content-Type: text/plain; charset=UTF-8'];

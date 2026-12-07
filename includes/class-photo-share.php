@@ -249,7 +249,7 @@ class AVBK_Photo_Share implements AVBK_Component {
 
         $headers = [
             'Content-Type: text/plain; charset=UTF-8',
-            'From: ' . wp_specialchars_decode(get_bloginfo('name'), ENT_QUOTES) . ' <info@avphilipsvanhorne.nl>',
+            'From: ' . wp_specialchars_decode(get_bloginfo('name'), ENT_QUOTES) . ' <' . avbk_role_email('info') . '>',
         ];
 
         $sent = avbk_mail('photo_share', isset($share->member_id) ? (int) $share->member_id : null, $share->email, $subject, $message, $headers);

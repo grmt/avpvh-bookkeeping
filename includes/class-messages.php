@@ -220,7 +220,7 @@ class AVBK_Messages implements AVBK_Component {
 
     /** The penningmeester's mail: who wrote, the text, and a link to the conversation. */
     private static function notify_treasurer(object $thread, object $author, string $message): void {
-        $to = get_option('avbk_penningmeester_email', 'info@avphilipsvanhorne.nl');
+        $to = avbk_role_email('penningmeester');
         $member = AVPVH_DB::get_member((int) $thread->member_id);
         $topic = trim((string) ($thread->subject ?? ''));
         $subject = sprintf('[AV-PvH] Bericht van %s%s', avpvh_format_name($author), $topic !== '' ? ': ' . $topic : '');

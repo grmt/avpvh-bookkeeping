@@ -1,6 +1,10 @@
 <?php
 /** Standalone regression checks; uses an in-memory DB and never sends mail. */
 define('ABSPATH', __DIR__ . '/');
+// WordPress stand-ins avbk_role_email() needs, when this test has none of its own.
+if (!function_exists('sanitize_email')) { function sanitize_email($v) { return trim((string) $v); } }
+if (!function_exists('is_email')) { function is_email($v) { return filter_var($v, FILTER_VALIDATE_EMAIL) !== false; } }
+if (!function_exists('wp_parse_url')) { function wp_parse_url($url) { return parse_url($url); } }
 define('AVBK_PLUGIN_DIR', dirname(__DIR__) . '/');
 define('MINUTE_IN_SECONDS', 60);
 $render_mode = in_array('--render', $_SERVER['argv'] ?? [], true);

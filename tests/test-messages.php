@@ -8,6 +8,19 @@ function get_option($name, $default = false) { return $default; }
 function sanitize_text_field($value): string { return trim(strip_tags((string) $value)); }
 function home_url($path = ''): string { return 'https://example.test' . $path; }
 function add_query_arg($args, $url): string { return $url . '?' . http_build_query($args); }
+function admin_url($path = ''): string { return 'https://example.test/wp-admin/' . $path; }
+function avpvh_format_name($member): string { return (string) $member->first_name; }
+function sanitize_email($email): string { return trim((string) $email); }
+function is_email($email): bool { return filter_var($email, FILTER_VALIDATE_EMAIL) !== false; }
+function wp_parse_url($url) { return parse_url($url); }
+function apply_filters($hook, $value, ...$args) { return $hook === 'avpvh_role_email' && $args[0] === 'penningmeester' ? 'penningmeester@example.org' : $value; }
+function wp_mail($to, $subject, $body, $headers = []): bool {
+    $GLOBALS['mails'][] = compact('to', 'subject', 'body');
+    return true;
+}
+final class AVPVH_DB {
+    public static function get_member(int $id): object { return (object) ['id' => $id, 'first_name' => 'Bram']; }
+}
 require_once dirname(__DIR__) . '/includes/interface-component.php';
 require dirname(__DIR__) . '/includes/class-disputes.php';
 require dirname(__DIR__) . '/includes/class-messages.php';
@@ -44,5 +57,12 @@ check(str_starts_with($body, "Dag Anna,\n\nJa, op 3 november.\nGroet"), 'Whole t
 check(str_contains($body, 'https://example.test/leden/beheer/member-profile/?member_id=10#berichten'), 'Link to the conversation on the member page');
 [$subject] = AVBK_Disputes::reply_mail($started, (object) ['id' => 10], 'Tekst');
 check($subject === '[AV-PvH] Bericht van de penningmeester (#6)', 'Subject without a topic');
+
+// The penningmeester's notice goes to the penningmeester role's address.
+$notify = new ReflectionMethod(AVBK_Messages::class, 'notify_treasurer');
+$notify->invoke(null, $thread, (object) ['id' => 11, 'first_name' => 'Anna'], 'Is dit betaald?');
+$mail = $GLOBALS['mails'][0] ?? [];
+check((($mail['to'] ?? '') === 'penningmeester@example.org'), 'Notice mailed to the penningmeester role address');
+check(str_contains($mail['subject'] ?? '', 'Anna: Kamp') && str_contains($mail['body'] ?? '', '(over Bram)'), 'Notice names the writer, the topic and the member it is about');
 
 exit($failures ? 1 : 0);

@@ -87,7 +87,7 @@ function avbk_render_rates_settings_table(): void {
             <tr>
                 <th><label for="penningmeester_email">E-mail penningmeester</label></th>
                 <td>
-                    <input type="email" id="penningmeester_email" name="penningmeester_email" class="regular-text" value="<?php echo esc_attr(get_option('avbk_penningmeester_email', 'info@avphilipsvanhorne.nl')); ?>">
+                    <input type="email" id="penningmeester_email" name="penningmeester_email" class="regular-text" value="<?php echo esc_attr(avbk_role_email('penningmeester')); ?>">
                     <p class="description">Hier komt een melding binnen als een lid een bericht stuurt of reageert in Berichten. Mails aan leden gaan ook vanaf dit adres.</p>
                 </td>
             </tr>
@@ -101,7 +101,7 @@ function avbk_render_rates_settings_table(): void {
             <tr>
                 <th><label for="receipt_inbox_email">E-mailadres voor bonnetjes</label></th>
                 <td>
-                    <input type="email" id="receipt_inbox_email" name="receipt_inbox_email" class="regular-text" value="<?php echo esc_attr(get_option('avbk_receipt_inbox_email', '')); ?>" placeholder="declaraties@avphilipsvanhorne.nl">
+                    <input type="email" id="receipt_inbox_email" name="receipt_inbox_email" class="regular-text" value="<?php echo esc_attr(get_option('avbk_receipt_inbox_email', '')); ?>" placeholder="<?php echo esc_attr('declaraties@' . avbk_site_mail_domain()); ?>">
                     <p class="description">Optioneel. Leden kunnen foto's of pdf's van bonnetjes naar dit adres mailen; ze komen dan automatisch in hun concept-declaratie. Laat leeg om deze tip op het declaratieformulier te verbergen.</p>
                 </td>
             </tr>

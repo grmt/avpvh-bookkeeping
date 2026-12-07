@@ -1238,7 +1238,7 @@ class AVBK_Reimbursements implements AVBK_Component {
     }
 
     private function notify_penningmeester(object $member, float $amount, string $descriptions, string $member_note): void {
-        $to = get_option('avbk_penningmeester_email', 'info@avphilipsvanhorne.nl');
+        $to = avbk_role_email('penningmeester');
         $subject = sprintf('[AV-PvH] Nieuwe declaratie van %s', avpvh_format_name($member));
         $body = sprintf(
             "%s heeft een bonnetje gedeclareerd van € %s.\n\nOmschrijving: %s%s\n\nBeoordelen: %s",

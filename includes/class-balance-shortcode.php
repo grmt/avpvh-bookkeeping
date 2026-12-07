@@ -540,7 +540,7 @@ class AVBK_Balance_Shortcode implements AVBK_Component {
                 }
             }
             if ($applied_total > 0.005) {
-                $to = get_option('avbk_penningmeester_email', 'info@avphilipsvanhorne.nl');
+                $to = avbk_role_email('penningmeester');
                 $subject = sprintf('[AV-PvH] %s heeft tegoed verrekend', avpvh_format_name($own_member));
                 $body = sprintf(
                     "%s heeft zelf € %s tegoed verrekend met %d openstaande post(en).\n\nOverzicht: %s",

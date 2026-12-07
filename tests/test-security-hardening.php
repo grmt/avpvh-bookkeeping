@@ -4,6 +4,8 @@
  * Follows AGENTS.md: no real personal names in code, comments, or test data.
  */
 define('ABSPATH', __DIR__ . '/');
+// avpvh-members' single sign-on, so the password links go to its reset page.
+final class AVPVH_Nav_Auth { public static function authelia_url(): string { return 'https://auth.example.test'; } }
 define('WP_CONTENT_DIR', sys_get_temp_dir() . '/avbk_test_content');
 define('AVBK_PLUGIN_DIR', dirname(__DIR__) . '/');
 define('AVBK_PLUGIN_URL', 'https://example.test/wp-content/plugins/avpvh-bookkeeping/');
