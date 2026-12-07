@@ -479,6 +479,9 @@ function avbk_expense_returned_option_label(object $payment, float $amount, stri
     if ($other_account) {
         $label .= ' · andere rekening';
     }
+    if (!empty($payment->duplicate_of) || ($payment->status ?? '') === 'duplicate') {
+        $label .= ' · als duplicaat gemarkeerd';
+    }
     return $label;
 }
 

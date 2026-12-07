@@ -39,8 +39,8 @@ class AVBK_Expenses implements AVBK_Component {
         'activity_id' => ['invoice', 'reimbursement', 'other'],
     ];
 
-    /** Statuses of an incoming payment that can be sent back: not allocated to fee items. */
-    public const RETURNABLE_STATUSES = ['ignored', 'unmatched', 'suggested'];
+    /** Statuses of an incoming payment that can be sent back: not allocated to fee items (including one previously marked as duplicate). */
+    public const RETURNABLE_STATUSES = ['ignored', 'unmatched', 'suggested', 'duplicate'];
 
     private const NO_ACCESS = 'Geen toegang.';
 
@@ -69,7 +69,7 @@ class AVBK_Expenses implements AVBK_Component {
             'invoice'          => self::first_failed(['no_supplier' => trim($facts['supplier'] ?? '') === '', 'no_document' => empty($facts['document'])]),
             'reimbursement'    => self::reimbursement_rejection($reimbursement, !empty($facts['document']), $amount),
             'returned_payment' => self::first_failed([
-                'no_related'        => !$related || $related->direction !== 'in' || !empty($related->duplicate_of),
+                'no_related'        => !$related || $related->direction !== 'in',
                 'related_allocated' => $related && !in_array($related->status, self::RETURNABLE_STATUSES, true),
                 'related_returned'  => !empty($facts['returned']),
                 'amount_mismatch'   => self::amount_differs($related, $amount),
@@ -115,6 +115,7 @@ class AVBK_Expenses implements AVBK_Component {
         $key = static fn($p) => [
             abs((float) $p->amount - $amount) < 0.005,
             $iban !== '' && strtoupper(str_replace(' ', '', (string) ($p->counterparty_iban ?? ''))) === $iban,
+            empty($p->duplicate_of) && ($p->status ?? '') !== 'duplicate',
             $p->transaction_date,
             $p->id,
         ];

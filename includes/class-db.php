@@ -4887,8 +4887,13 @@ class AVBK_DB {
         $related = $related_id ? self::get_transaction($related_id) : null;
         $reimbursement_id = (int) ($data['reimbursement_id'] ?? 0);
         $reimbursement = $reimbursement_id ? self::get_reimbursement($reimbursement_id) : null;
+        $related_previous = '';
+        if ($related) {
+            $related_previous = $related->status . ':' . $related->ignore_reason
+                . (!empty($related->duplicate_of) ? ':' . (int) $related->duplicate_of : '');
+        }
         $inserted = $wpdb->insert("{$wpdb->prefix}avb_expenses", $data + [
-            'related_previous'          => $related ? $related->status . ':' . $related->ignore_reason : '',
+            'related_previous'          => $related_previous,
             'reimbursement_marked_paid' => $reimbursement && $reimbursement->status === 'pending' ? 1 : 0,
             'created_by'                => $user_id,
             'created_at'                => current_time('mysql'),
@@ -4904,7 +4909,7 @@ class AVBK_DB {
             ['id' => $transaction_id]
         );
         if ($related) {
-            $wpdb->update("{$wpdb->prefix}avb_transactions", ['status' => 'ignored', 'ignore_reason' => 'returned'], ['id' => $related_id]);
+            $wpdb->update("{$wpdb->prefix}avb_transactions", ['status' => 'ignored', 'ignore_reason' => 'returned', 'duplicate_of' => null], ['id' => $related_id]);
         }
         if ($reimbursement && $reimbursement->status === 'pending') {
             self::mark_reimbursement_paid($reimbursement_id, (int) $user_id);
@@ -4956,8 +4961,12 @@ class AVBK_DB {
             ['id' => (int) $expense->transaction_id]
         );
         if ($expense->related_transaction_id && str_contains($expense->related_previous, ':')) {
-            [$status, $reason] = explode(':', $expense->related_previous, 2);
-            $wpdb->update("{$wpdb->prefix}avb_transactions", ['status' => $status, 'ignore_reason' => $reason], ['id' => (int) $expense->related_transaction_id]);
+            $parts = explode(':', $expense->related_previous, 3);
+            $restore = ['status' => $parts[0], 'ignore_reason' => $parts[1]];
+            if (isset($parts[2]) && (int) $parts[2] > 0) {
+                $restore['duplicate_of'] = (int) $parts[2];
+            }
+            $wpdb->update("{$wpdb->prefix}avb_transactions", $restore, ['id' => (int) $expense->related_transaction_id]);
         }
         if ($expense->reimbursement_id && $expense->reimbursement_marked_paid) {
             $wpdb->update("{$wpdb->prefix}avb_reimbursements", ['status' => 'pending', 'paid_at' => null, 'paid_by' => null, 'decided_at' => null], ['id' => (int) $expense->reimbursement_id]);
@@ -5162,16 +5171,16 @@ class AVBK_DB {
     }
 
     /** @return object[] Incoming payments from the same account, before the outgoing one, not allocated and not sent back yet. */
-    /** @return object[] Earlier unallocated incoming payments from the same account or with the same amount, not already explained as returned. */
+    /** @return object[] Earlier unallocated incoming payments (including ones marked as duplicate) from the same account or with the same amount, not already explained as returned. */
     public static function get_returned_payment_candidates(object $outgoing): array {
         global $wpdb;
         $iban = trim((string) $outgoing->counterparty_iban);
         $amount = (float) $outgoing->amount;
         return $wpdb->get_results($wpdb->prepare(
-            "SELECT t.id, t.transaction_date, t.amount, t.status, t.ignore_reason, t.counterparty_name, t.counterparty_iban, t.description
+            "SELECT t.id, t.transaction_date, t.amount, t.status, t.ignore_reason, t.duplicate_of, t.counterparty_name, t.counterparty_iban, t.description
              FROM {$wpdb->prefix}avb_transactions t
-             WHERE t.direction = 'in' AND t.duplicate_of IS NULL
-               AND t.status IN ('ignored', 'unmatched', 'suggested')
+             WHERE t.direction = 'in'
+               AND t.status IN ('ignored', 'unmatched', 'suggested', 'duplicate')
                AND ((%s <> '' AND t.counterparty_iban = %s) OR ABS(t.amount - %f) < 0.005)
                AND t.transaction_date <= %s
                AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}avb_expenses e WHERE e.related_transaction_id = t.id)

@@ -51,6 +51,7 @@ check(reject('returned_payment', $out, [], false, null, $in, false, true) === 'r
 check(reject('returned_payment', $out, [], false, null, $with($in, ['amount' => 150.0])) === 'amount_mismatch', 'Amount differs');
 check(reject('returned_payment', $out, [], false, null, $in) === null, 'Double payment sent back');
 check(reject('returned_payment', $out, [], false, null, $with($in, ['status' => 'unmatched'])) === null, 'Unmatched payment sent back');
+check(reject('returned_payment', $out, [], false, null, $with($in, ['status' => 'duplicate', 'duplicate_of' => 9])) === null, 'Previously duplicate-marked incoming payment can still be linked as sent back');
 
 // Other
 check(reject('other', $out, ['note' => '']) === 'no_note', 'Other needs a note');
@@ -68,8 +69,9 @@ $ranked_by_iban = AVBK_Expenses::rank_returned_candidates([
     (object) ['id' => 5, 'amount' => 50.0, 'transaction_date' => '2026-03-25', 'counterparty_iban' => 'NL00TEST0000000001'],
     (object) ['id' => 6, 'amount' => 300.0, 'transaction_date' => '2026-02-22', 'counterparty_iban' => 'NL00TEST0000000001'],
     (object) ['id' => 7, 'amount' => 300.0, 'transaction_date' => '2026-03-20', 'counterparty_iban' => 'NL00TEST0000000002'],
+    (object) ['id' => 8, 'amount' => 300.0, 'transaction_date' => '2026-03-24', 'counterparty_iban' => 'NL00TEST0000000001', 'status' => 'duplicate', 'duplicate_of' => 6],
 ], 300.0, 'NL 00 TEST 0000 0000 01');
-check(array_map(fn($p) => $p->id, $ranked_by_iban) === [6, 7, 5], 'Same amount first, then same account over another account, then different amount');
+check(array_map(fn($p) => $p->id, $ranked_by_iban) === [6, 8, 7, 5], 'Same amount first, then same account (non-duplicate ahead of duplicate), then another account, then different amount');
 
 $ranked = AVBK_Expenses::rank_reimbursements([
     (object) ['id' => 1, 'amount' => 20.0, 'iban' => 'NL00TEST0000000001', 'status' => 'pending'],
