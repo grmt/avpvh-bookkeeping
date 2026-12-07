@@ -19,9 +19,11 @@ function submit_button($text, ...$a) { echo '<button>' . $text . '</button>'; }
 function avpvh_format_name($m, $style = '') { return $m->last_name . ', ' . $m->first_name; }
 final class AVBK_DB {
     public static array $items = [];
+    public static array $paid = [2 => 20.0, 4 => 50.0, 5 => 60.0, 7 => 35.0, 8 => 35.0];
+    public static array $refunded = [7 => 35.0, 8 => 15.0];
     public static function get_fee_item_for_member_activity(int $member_id, int $activity_id): ?object { return self::$items[$member_id] ?? null; }
-    public static function get_fee_item_paid(int $id): float { return [2 => 20.0, 4 => 50.0, 5 => 60.0][$id] ?? 0.0; }
-    public static function get_refunded_for_fee_item(int $id): float { return 0.0; }
+    public static function get_fee_item_paid(int $id): float { return self::$paid[$id] ?? 0.0; }
+    public static function get_refunded_for_fee_item(int $id): float { return self::$refunded[$id] ?? 0.0; }
     public static function get_sheet_participation_meta(int $activity_id, int $member_id): ?object { return null; }
     public static function get_own_known_ibans(int $member_id): array { return []; }
     public static function get_payments_for_fee_item(int $id): array { return []; }
@@ -51,6 +53,8 @@ AVBK_DB::$items = [
     4 => (object) ['id' => 4, 'amount_due' => 50.0, 'status' => 'open'],
     5 => (object) ['id' => 5, 'amount_due' => 50.0, 'status' => 'open'],
     6 => (object) ['id' => 6, 'amount_due' => 50.0, 'status' => 'open'],
+    7 => (object) ['id' => 7, 'amount_due' => 35.0, 'status' => 'open'],
+    8 => (object) ['id' => 8, 'amount_due' => 35.0, 'status' => 'open'],
 ];
 
 [$values, $html] = row(1);
@@ -69,13 +73,38 @@ check(row(6)[0]['status'] === 'Open' && row(6)[0]['open'] === 50.0, 'Nothing pai
 [$values, $html] = row(3);
 check(!$values['waived'] && $values['due'] === 15.0 && $values['remaining'] === 0.0 && $values['status'] === 'Geen post', 'No item yet: the activity price, nothing to request, Geen post');
 
-// The table: the new columns and their footer total.
+[$values, $html] = row(7);
+check($values['refunded'] === 35.0 && $values['net_paid'] === 0.0 && $values['open'] === 0.0 && $values['status'] === 'Terugbetaald', 'Full refund (no-show): net paid 0, nothing open, Terugbetaald');
+check(str_contains($html, '<td>Terugbetaald</td>') && str_contains($html, 'data-sort-value="35.00"') && str_contains($html, '&euro; 35,00</a>'), 'Full refund row: shows Terugbetaald status and refunded amount link');
+
+[$values, $html] = row(8);
+check($values['refunded'] === 15.0 && $values['net_paid'] === 20.0 && $values['open'] === 0.0 && $values['status'] === 'Deels terugbetaald', 'Partial refund: net paid 20, nothing open, Deels terugbetaald');
+check(str_contains($html, '<td>Deels terugbetaald</td>') && str_contains($html, 'data-sort-value="15.00"'), 'Partial refund row: shows Deels terugbetaald status and refunded amount');
+
+// The table: columns, footer totals and summary tiles with refunds.
 ob_start();
-avbk_render_activity_participants_table(3, [participant(2), participant(6), participant(1)], ['price_per_person' => 15]);
+avbk_render_activity_participants_table(3, [participant(2), participant(4), participant(6), participant(1), participant(7), participant(8)], ['price_per_person' => 15]);
 $table = (string) ob_get_clean();
-check(str_contains($table, 'data-col="open"') && str_contains($table, 'data-col="status" data-filter="select"'), 'Table: Nog te betalen and a Status filter');
-check(str_contains($table, 'data-total-col="open" data-sort-value="80.00"'), 'Table: total still to pay (30 + 50 + 0)');
-check(str_contains($table, 'data-total-col="totaal" data-sort-value="100.00"'), 'Table: the waived item is left out of the total due');
+check(str_contains($table, 'data-col="open"') && str_contains($table, 'data-col="terugbetaald"') && str_contains($table, 'data-col="status" data-filter="select"'), 'Table: Nog te betalen, Terugbetaald and a Status filter');
+check(str_contains($table, 'data-total-col="betaald" data-sort-value="90.00"'), 'Table: net paid total (20 + 50 + 0 + 0 + 0 + 20)');
+check(str_contains($table, 'data-total-col="terugbetaald" data-sort-value="50.00"'), 'Table: total refunded (35 + 15)');
+check(str_contains($table, 'data-total-col="open" data-sort-value="80.00"'), 'Table: total still to pay (30 + 0 + 50 + 0 + 0 + 0)');
+check(str_contains($table, 'data-total-col="totaal" data-sort-value="220.00"'), 'Table: the waived item is left out of the total due');
+check(str_contains($table, '<span class="avbk-stat-value">3</span>') && str_contains($table, 'Betalende deelnemers (van 6)'), 'Summary: 3 paying participants (part-paid, paid, partially refunded; excluding no-show, open, waived)');
+check(str_contains($table, '&euro; 90,00</span>') && str_contains($table, 'Netto ontvangen'), 'Summary: net received total');
+check(str_contains($table, '&euro; 50,00</span>') && str_contains($table, 'Terugbetaald (2 deelnemers)'), 'Summary: refunded total with participant count');
+check(str_contains($table, '&euro; 80,00</span>') && str_contains($table, 'Nog te betalen (2 deelnemers)'), 'Summary: open total with participant count');
 check(str_contains($table, '<a href="https://example.test/wp-admin/admin.php?page=avbk-reminders">Herinneringen</a>'), 'Table: a link to Herinneringen, to ask everyone at once');
+
+// Singular count and zero-refund / zero-open summary labels.
+ob_start();
+avbk_render_activity_participants_table(3, [participant(4), participant(7)], ['price_per_person' => 15]);
+$table_singular = (string) ob_get_clean();
+check(str_contains($table_singular, 'Betalende deelnemers (van 2)') && str_contains($table_singular, 'Terugbetaald (1 deelnemer)') && str_contains($table_singular, '<span class="avbk-stat-label">Nog te betalen</span>'), 'Summary: singular refunded label and plain open label when nothing is open');
+
+ob_start();
+avbk_render_activity_participants_table(3, [participant(4)], ['price_per_person' => 15]);
+$table_clean = (string) ob_get_clean();
+check(str_contains($table_clean, '<span class="avbk-stat-label">Terugbetaald</span>'), 'Summary: plain Terugbetaald label when nothing was refunded');
 
 exit($failures ? 1 : 0);

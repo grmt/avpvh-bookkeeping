@@ -738,8 +738,14 @@ function avbk_render_activity_payment_request_notices(): void {
 <?php
 }
 
-/** The participants table with paid and due totals. */
+/** Summary tiles and the participants table with paid, refunded, due and open totals. */
 function avbk_render_activity_participants_table($activity_id, $participants, $config): void {
+    $rows = [];
+    foreach ($participants as $p) {
+        $rows[] = ['participant' => $p, 'values' => avbk_activity_participant_values($p, $activity_id, $config)];
+    }
+    $summary = avbk_activity_participants_summary($rows);
+    avbk_render_activity_participants_summary($summary);
 ?><p class="description">Zoek of filter in de velden onder de kolomkoppen. Klik op een kolomkop om te sorteren.</p>
             <p class="description">Iedereen met een openstaand bedrag tegelijk om betaling vragen? Dat doe je via <a href="<?php echo esc_url(admin_url('admin.php?page=avbk-reminders')); ?>">Herinneringen</a>; filter daar in de kolom Posten op deze activiteit.</p>
             <div data-avpvh-sortable>
@@ -758,31 +764,100 @@ function avbk_render_activity_participants_table($activity_id, $participants, $c
                     <th scope="col" data-col="allergieen" class="avpvh-col-optional">Allergieën</th>
                     <th scope="col" data-col="notities" class="avpvh-col-optional">Notities</th>
                     <th scope="col" data-col="betaald" data-type="number">Betaald</th>
+                    <th scope="col" data-col="terugbetaald" data-type="number">Terugbetaald</th>
                     <th scope="col" data-col="totaal" data-type="number" data-filter="select">Berekend totaal</th>
                     <th scope="col" data-col="open" data-type="number">Nog te betalen</th>
                     <th scope="col" data-col="status" data-filter="select">Status</th>
                     <th scope="col" data-col="betaalverzoek" data-filter="select">Betaalverzoek</th>
                 </tr></thead>
                 <tbody>
-                <?php $participants_paid_total = 0.0; $participants_due_total = 0.0; $participants_open_total = 0.0; foreach ($participants as $p) :
-                    $values = avbk_activity_participant_values($p, $activity_id, $config);
-                    // Net of refunds, the same value the cell sorts and filters on.
-                    $participants_paid_total += $values['paid'] - $values['refunded'];
-                    $participants_due_total += $values['due'];
-                    $participants_open_total += $values['open'];
-                    ?>
-                    <?php avbk_render_activity_participant_row($p, $values, $activity_id); ?>
+                <?php foreach ($rows as $row) : ?>
+                    <?php avbk_render_activity_participant_row($row['participant'], $row['values'], $activity_id); ?>
                 <?php endforeach; ?>
                 </tbody>
                 <tfoot><tr>
                     <th scope="row">Totaal</th><td></td><td></td><td></td><td></td><td></td><td></td>
-                    <td data-total-col="betaald" data-sort-value="<?php echo esc_attr(number_format($participants_paid_total, 2, '.', '')); ?>">&euro; <?php echo esc_html(number_format($participants_paid_total, 2, ',', '.')); ?></td>
-                    <td data-total-col="totaal" data-sort-value="<?php echo esc_attr(number_format($participants_due_total, 2, '.', '')); ?>">&euro; <?php echo esc_html(number_format($participants_due_total, 2, ',', '.')); ?></td>
-                    <td data-total-col="open" data-sort-value="<?php echo esc_attr(number_format($participants_open_total, 2, '.', '')); ?>">&euro; <?php echo esc_html(number_format($participants_open_total, 2, ',', '.')); ?></td>
+                    <td data-total-col="betaald" data-sort-value="<?php echo esc_attr(number_format($summary['net_paid_total'], 2, '.', '')); ?>">&euro; <?php echo esc_html(number_format($summary['net_paid_total'], 2, ',', '.')); ?></td>
+                    <td data-total-col="terugbetaald" data-sort-value="<?php echo esc_attr(number_format($summary['refunded_total'], 2, '.', '')); ?>">&euro; <?php echo esc_html(number_format($summary['refunded_total'], 2, ',', '.')); ?></td>
+                    <td data-total-col="totaal" data-sort-value="<?php echo esc_attr(number_format($summary['due_total'], 2, '.', '')); ?>">&euro; <?php echo esc_html(number_format($summary['due_total'], 2, ',', '.')); ?></td>
+                    <td data-total-col="open" data-sort-value="<?php echo esc_attr(number_format($summary['open_total'], 2, '.', '')); ?>">&euro; <?php echo esc_html(number_format($summary['open_total'], 2, ',', '.')); ?></td>
                     <td></td><td></td>
                 </tr></tfoot>
             </table>
             </div>
+            </div>
+<?php
+}
+
+/**
+ * Counts and euro totals across all participants of an activity.
+ *
+ * @param array<int, array{participant: object, values: array<string, mixed>}> $rows
+ * @return array{total_count: int, paying_count: int, refunded_count: int, open_count: int, net_paid_total: float, refunded_total: float, due_total: float, open_total: float}
+ */
+function avbk_activity_participants_summary(array $rows): array {
+    $summary = [
+        'total_count'    => count($rows),
+        'paying_count'   => 0,
+        'refunded_count' => 0,
+        'open_count'     => 0,
+        'net_paid_total' => 0.0,
+        'refunded_total' => 0.0,
+        'due_total'      => 0.0,
+        'open_total'     => 0.0,
+    ];
+    foreach ($rows as $row) {
+        $values = $row['values'];
+        // Net of refunds, the same value the Betaald cell sorts and filters on.
+        $summary['net_paid_total'] += $values['net_paid'];
+        $summary['refunded_total'] += $values['refunded'];
+        $summary['due_total'] += $values['due'];
+        $summary['open_total'] += $values['open'];
+        if ($values['net_paid'] > 0.005) {
+            $summary['paying_count']++;
+        }
+        if ($values['refunded'] > 0.005) {
+            $summary['refunded_count']++;
+        }
+        if ($values['open'] > 0.005) {
+            $summary['open_count']++;
+        }
+    }
+    return $summary;
+}
+
+/** Dutch singular/plural participant count label. */
+function avbk_activity_participant_count_label(int $count): string {
+    return $count . ' ' . ($count === 1 ? 'deelnemer' : 'deelnemers');
+}
+
+/** Summary tiles above the participants table: paying count, net received, refunded and open. */
+function avbk_render_activity_participants_summary(array $summary): void {
+    $refunded_label = 'Terugbetaald';
+    if ($summary['refunded_count'] > 0) {
+        $refunded_label .= ' (' . avbk_activity_participant_count_label($summary['refunded_count']) . ')';
+    }
+    $open_label = 'Nog te betalen';
+    if ($summary['open_count'] > 0) {
+        $open_label .= ' (' . avbk_activity_participant_count_label($summary['open_count']) . ')';
+    }
+?><div class="avbk-stat-grid">
+                <div class="avbk-stat-tile">
+                    <span class="avbk-stat-value"><?php echo esc_html((string) $summary['paying_count']); ?></span>
+                    <span class="avbk-stat-label">Betalende deelnemers (van <?php echo esc_html((string) $summary['total_count']); ?>)</span>
+                </div>
+                <div class="avbk-stat-tile">
+                    <span class="avbk-stat-value">&euro; <?php echo esc_html(number_format($summary['net_paid_total'], 2, ',', '.')); ?></span>
+                    <span class="avbk-stat-label">Netto ontvangen</span>
+                </div>
+                <div class="avbk-stat-tile">
+                    <span class="avbk-stat-value">&euro; <?php echo esc_html(number_format($summary['refunded_total'], 2, ',', '.')); ?></span>
+                    <span class="avbk-stat-label"><?php echo esc_html($refunded_label); ?></span>
+                </div>
+                <div class="avbk-stat-tile">
+                    <span class="avbk-stat-value">&euro; <?php echo esc_html(number_format($summary['open_total'], 2, ',', '.')); ?></span>
+                    <span class="avbk-stat-label"><?php echo esc_html($open_label); ?></span>
+                </div>
             </div>
 <?php
 }
@@ -826,7 +901,7 @@ function avbk_render_activity_payments_script(): void {
  * @param array<string, mixed> $values From avbk_activity_participant_values().
  */
 function avbk_render_activity_participant_row(object $p, array $values, int $activity_id): void {
-    ['paid' => $paid, 'refunded' => $refunded, 'due' => $due, 'waived' => $waived, 'open' => $open, 'status' => $status, 'remaining' => $remaining, 'registration_meta' => $registration_meta, 'payments' => $payments, 'payment_request' => $payment_request, 'registration_sort' => $registration_sort, 'known_ibans' => $known_ibans, 'bank_names' => $bank_names, 'countries' => $countries] = $values;
+    ['paid' => $paid, 'refunded' => $refunded, 'net_paid' => $net_paid, 'due' => $due, 'waived' => $waived, 'open' => $open, 'status' => $status, 'remaining' => $remaining, 'registration_meta' => $registration_meta, 'payments' => $payments, 'payment_request' => $payment_request, 'registration_sort' => $registration_sort, 'known_ibans' => $known_ibans, 'bank_names' => $bank_names, 'countries' => $countries] = $values;
     ?>
                     <tr>
                         <td><a href="<?php echo esc_url(add_query_arg(['page' => 'avpvh-member-detail', 'id' => $p->member_id], admin_url('admin.php'))); ?>" target="_blank"><?php echo esc_html(avpvh_format_name($p, 'list')); ?></a></td>
@@ -840,8 +915,11 @@ function avbk_render_activity_participant_row(object $p, array $values, int $act
                         </td>
                         <td><?php echo esc_html($p->diet ?: '—'); ?></td>
                         <td><?php echo esc_html($p->notes ?: '—'); ?></td>
-                        <td data-sort-value="<?php echo esc_attr(number_format($paid - $refunded, 2, '.', '')); ?>">
+                        <td data-sort-value="<?php echo esc_attr(number_format($net_paid, 2, '.', '')); ?>">
                             <?php avbk_render_activity_participant_payments($paid, $payments, $refunded, (int) $p->member_id); ?>
+                        </td>
+                        <td data-sort-value="<?php echo esc_attr(number_format($refunded, 2, '.', '')); ?>">
+                            <?php avbk_render_activity_participant_refunded($refunded, (int) $p->member_id); ?>
                         </td>
                         <td data-sort-value="<?php echo esc_attr(number_format($due, 2, '.', '')); ?>">
                             <?php echo esc_html($waived ? 'Kwijtgescholden' : '€ ' . number_format($due, 2, ',', '.')); ?>
@@ -886,12 +964,13 @@ function avbk_activity_participant_values(object $p, int $activity_id, array $co
     return [
         'paid' => $paid,
         'refunded' => $refunded,
+        'net_paid' => round($paid - $refunded, 2),
         'due' => $due,
         'waived' => $waived,
         'remaining' => $remaining,
         // What is still to come in; an overpayment leaves nothing open, not a negative amount.
         'open' => max(0.0, $remaining),
-        'status' => avbk_activity_participant_status($fee_item, $waived, $paid, $remaining),
+        'status' => avbk_activity_participant_status($fee_item, $waived, $paid, $remaining, $refunded),
         'registration_meta' => $registration_meta,
         'payments' => $fee_item ? AVBK_DB::get_payments_for_fee_item((int) $fee_item->id) : [],
         'payment_request' => $fee_item ? AVBK_DB::get_last_payment_request((int) $fee_item->id) : null,
@@ -904,15 +983,25 @@ function avbk_activity_participant_values(object $p, int $activity_id, array $co
     ];
 }
 
-/** Betaald, Deels betaald, Open, Kwijtgescholden, or Geen post when no fee item exists yet. */
-function avbk_activity_participant_status(?object $fee_item, bool $waived, float $paid, float $remaining): string {
+/** Betaald, Deels betaald, Open, Terugbetaald, Deels terugbetaald, Kwijtgescholden, or Geen post. */
+function avbk_activity_participant_status(?object $fee_item, bool $waived, float $paid, float $remaining, float $refunded = 0.0): string {
     return match (true) {
-        !$fee_item            => 'Geen post',
-        $waived               => 'Kwijtgescholden',
-        $remaining <= 0.005   => 'Betaald',
-        $paid > 0.005         => 'Deels betaald',
-        default               => 'Open',
+        !$fee_item                                      => 'Geen post',
+        $waived                                         => 'Kwijtgescholden',
+        $refunded > 0.005 && $paid - $refunded <= 0.005 => 'Terugbetaald',
+        $refunded > 0.005                               => 'Deels terugbetaald',
+        $remaining <= 0.005                             => 'Betaald',
+        $paid > 0.005                                   => 'Deels betaald',
+        default                                         => 'Open',
     };
+}
+
+/** Amount refunded for a participant, linking to their member page when non-zero. */
+function avbk_render_activity_participant_refunded(float $refunded, int $member_id): void {
+    if ($refunded > 0.005) : ?>
+                                <a href="<?php echo esc_url(add_query_arg(['page' => 'avbk-members', 'member_id' => $member_id], admin_url('admin.php'))); ?>" style="color:#8a2424">&euro; <?php echo esc_html(number_format($refunded, 2, ',', '.')); ?></a>
+                            <?php else : ?>&mdash;<?php endif; ?>
+<?php
 }
 
 /** The participant's known bank accounts. */
