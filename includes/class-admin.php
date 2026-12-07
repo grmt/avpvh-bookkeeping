@@ -949,6 +949,7 @@ class AVBK_Admin implements AVBK_Component {
         // Loaded (not overwritten from scratch) so sheet_url/header_cache — saved/updated elsewhere — survive a price/slots save.
         $config['price_per_person'] = (float) str_replace(',', '.', (string) ($_POST['price_per_person'] ?? '0'));
         $config['timestamp_column'] = sanitize_text_field(wp_unslash($_POST['timestamp_column'] ?? ''));
+        $config['attendance_column'] = sanitize_text_field(wp_unslash($_POST['attendance_column'] ?? ''));
         $match_activity_id = (int) ($_POST['match_activity_id'] ?? 0);
         $config['match_activity_id'] = $match_activity_id > 0 && AVPVH_DB::get_activity($match_activity_id)
             ? $match_activity_id

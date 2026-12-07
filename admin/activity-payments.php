@@ -439,6 +439,24 @@ function avbk_render_activity_sheet_settings($config, $sheet_headers, $activitie
                     </td>
                 </tr>
                 <tr>
+                    <th><label for="attendance_column">Aanwezig-kolom (optioneel)</label></th>
+                    <td>
+                        <?php if ($sheet_headers) : ?>
+                            <select id="attendance_column" name="attendance_column" data-avbk-column-select style="max-width:28em">
+                                <option value="">&mdash; niet gebruikt (elke rij is deelnemer) &mdash;</option>
+                                <?php foreach ($sheet_headers as $letter => $header_text) : ?>
+                                    <option value="<?php echo esc_attr($letter); ?>" <?php selected($config['attendance_column'] ?? '', $letter); ?>>
+                                        <?php echo esc_html($letter . ' — ' . ($header_text !== '' ? $header_text : '(lege kolomkop)')); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        <?php else : ?>
+                            <input type="text" id="attendance_column" name="attendance_column" value="<?php echo esc_attr($config['attendance_column'] ?? ''); ?>" style="width:5em" placeholder="bijv. D">
+                        <?php endif; ?>
+                        <p class="description">Voor formulieren met een vraag als &ldquo;Ben je erbij?&rdquo;: rijen met &ldquo;Nee&rdquo; worden niet als deelnemer of bijdrage geïmporteerd (een eventuele nieuwsbrief-voorkeur wordt wel bijgewerkt).</p>
+                    </td>
+                </tr>
+                <tr>
                     <th><label for="match_activity_id">Koppelen via deelnemers van</label></th>
                     <td>
                         <select id="match_activity_id" name="match_activity_id" style="max-width:28em">
