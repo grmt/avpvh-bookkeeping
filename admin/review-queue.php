@@ -790,14 +790,15 @@ function avbk_render_review_secondary_forms($tx, array $family_duplicates = []):
 
 /** Symmetric counterpart of Uitgaven -> Teruggestorte betaling: link an incoming payment to an already-imported outgoing refund transfer. */
 function avbk_render_review_returned_form(object $tx): void {
+    $raw_candidates = AVBK_DB::get_outgoing_return_candidates($tx);
+    if (!$raw_candidates) {
+        return;
+    }
     $candidates = AVBK_Expenses::rank_returned_candidates(
-        AVBK_DB::get_outgoing_return_candidates($tx),
+        $raw_candidates,
         (float) $tx->amount,
         (string) $tx->counterparty_iban
     );
-    if (!$candidates) {
-        return;
-    }
     $incoming_iban = strtoupper(str_replace(' ', '', (string) $tx->counterparty_iban));
     ?><form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="avbk-review-ignore-form">
                 <?php wp_nonce_field('avbk_mark_transaction_returned'); ?>
