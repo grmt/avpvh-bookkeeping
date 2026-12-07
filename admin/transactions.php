@@ -302,7 +302,7 @@ function avbk_render_transaction_refunds(object $tx): void {
 function avbk_render_transaction_returned_by(object $tx): void {
     $return = $tx->direction === 'in' && $tx->ignore_reason === 'returned' ? AVBK_DB::get_return_of_payment((int) $tx->id) : null;
     if ($return) : ?>
-                        <br>teruggestort via <a href="#tx-<?php echo esc_attr($return->transaction_id); ?>">#<?php echo esc_html($return->transaction_id); ?></a>
+                        <br>teruggestort via <a href="#tx-<?php echo esc_attr($return->transaction_id); ?>">#<?php echo esc_html($return->transaction_id); ?></a><?php if (!empty($return->dispute_id)) : ?> (<a href="<?php echo esc_url(AVBK_Expenses::dispute_url((int) $return->dispute_id)); ?>">bericht #<?php echo esc_html((int) $return->dispute_id); ?></a>)<?php endif; ?>
     <?php endif;
 }
 

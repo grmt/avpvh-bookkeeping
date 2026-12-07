@@ -300,6 +300,15 @@ function avbk_render_expense_dispute_field(string $field, int $selected_id, arra
                         </optgroup>
                     <?php endif; ?>
                 </select>
+                <?php if ($suggested_disputes) : ?>
+                    <br><span class="description">Bekijk:
+                        <?php foreach ($suggested_disputes as $index => $dispute) :
+                            $subject = trim((string) ($dispute->subject ?? '')) !== '' ? ' (' . (string) $dispute->subject . ')' : '';
+                            echo $index > 0 ? ', ' : '';
+                            ?><a href="<?php echo esc_url(AVBK_Expenses::dispute_url((int) $dispute->id)); ?>" target="_blank" rel="noopener">bericht #<?php echo esc_html((int) $dispute->id . $subject); ?></a><?php
+                        endforeach; ?>
+                    </span>
+                <?php endif; ?>
             </p>
     <?php
 }

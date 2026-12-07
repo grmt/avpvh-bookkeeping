@@ -189,7 +189,7 @@ echo "All dispute checks passed; no real email sent.\n";
 
 reset_case();
 $wpdb->disputes[1]['message'] = "Fictieve vraag over het overzicht.\n<script>alert('test')</script>";
-$wpdb->expenses = [['id' => 14, 'transaction_id' => 287, 'dispute_id' => 1, 'kind' => 'returned_payment', 'transaction_date' => '2026-11-12', 'amount' => 32.0, 'counterparty_name' => 'A. Jansen']];
+$wpdb->expenses = [['id' => 14, 'transaction_id' => 287, 'related_transaction_id' => 255, 'dispute_id' => 1, 'kind' => 'returned_payment', 'transaction_date' => '2026-11-12', 'amount' => 32.0, 'counterparty_name' => 'A. Jansen', 'second_approved_by' => null]];
 act('note', 'Gecontroleerd in het overzicht.');
 act('reply', 'Bedankt voor je bericht. De betaling is verwerkt.');
 $_GET = ['dispute_id' => 1];
@@ -202,7 +202,13 @@ check(str_contains($html, 'Antwoord versturen') && str_contains($html, 'Notitie 
 check(strpos($html, 'Fictieve vraag') < strpos($html, 'Gecontroleerd in het overzicht') && strpos($html, 'Gecontroleerd') < strpos($html, 'Bedankt voor je bericht'), 'conversation in order: question, note, answer');
 check(str_contains($html, 'Wacht op het lid'), 'after an answer it is the member\'s turn');
 check(str_contains($html, 'submitter@example.test') && str_contains($html, 'Behandelaar'), 'recipient and action author visible');
-check(str_contains($html, 'Uitgave:') && str_contains($html, 'page=avbk-expenses&amp;tab=explained&amp;year=2026#expense-14') && str_contains($html, '&euro; 32,00 (12-11-2026)'), 'linked expense shows as a backlink on the conversation card');
+check(
+    str_contains($html, 'page=avbk-transactions&amp;show_all_years=1#tx-287">#287</a>')
+    && str_contains($html, 'page=avbk-expenses&amp;tab=explained&amp;year=2026#expense-14">uitgave</a>')
+    && str_contains($html, 'page=avbk-transactions&amp;show_all_years=1#tx-255">#255</a>')
+    && str_contains($html, 'page=avbk-second-approval#tx-287">tweede controle</a>'),
+    'linked expense shows backlinks to transaction, returned transaction, Uitgaven and Tweede controle'
+);
 if ($render_mode) {
     ob_end_clean();
     echo '<!doctype html><html lang="nl"><meta charset="utf-8"><link rel="stylesheet" href="file://' . AVBK_PLUGIN_DIR . 'assets/admin.css">';

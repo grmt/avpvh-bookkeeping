@@ -71,7 +71,7 @@ function avbk_render_second_approval_card($tx, $current_user_id, $show_all_years
                     <tr><th>Import</th><td>
                         <?php avbk_render_second_approval_import($tx); ?>
                     </td></tr>
-                    <tr><th>Datum</th><td><?php echo esc_html(wp_date('d-m-Y', strtotime($tx->transaction_date))); ?></td></tr>
+                    <tr><th>Datum</th><td><a href="<?php echo esc_url(add_query_arg(['page' => 'avbk-transactions', 'show_all_years' => '1'], admin_url('admin.php')) . '#tx-' . (int) $tx->id); ?>"><?php echo esc_html(wp_date('d-m-Y', strtotime($tx->transaction_date))); ?> (#<?php echo esc_html((int) $tx->id); ?>)</a></td></tr>
                     <tr><th>Bedrag</th><td>&euro; <?php echo esc_html(number_format((float) $tx->amount, 2, ',', '.')); ?></td></tr>
                     <tr><th>Naam</th><td><?php echo esc_html($tx->counterparty_name); ?></td></tr>
                     <tr><th>Omschrijving</th><td><?php echo AVBK_Matcher::format_description_html(AVBK_Matcher::strip_name_field($tx->description)); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- format_description_html() esc_html()'s the raw text first, then only wraps already-safe hardcoded labels in <strong>. ?></td></tr>

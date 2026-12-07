@@ -169,6 +169,7 @@ $page = ob_get_clean();
 check(substr_count($page, '<template id="avbk-expense-members"><optgroup label="Alle leden">') === 1 && substr_count($page, 'value="73"') === 1, 'All members once per page');
 check(substr_count($page, '<template id="avbk-expense-disputes"><optgroup label="Alle berichten">') === 1, 'All conversations once per page');
 check(str_contains($page, '<optgroup label="Berichten van dit lid">') && str_contains($page, '#3 — Dubbele betaling — Anna Jansen — 11-10-2026'), 'Member conversations are suggested on the open expense form');
+check(str_contains($page, 'page=avbk-disputes&dispute_id=3#avbk-dispute-3" target="_blank" rel="noopener">bericht #3 (Dubbele betaling)</a>'), 'Open expense form offers a clickable link to read the suggested conversation');
 check(str_contains($page, 'name="member_id"') && str_contains($page, 'Bon opvragen'), 'The payment offers the request');
 check(str_contains($page, 'Deze rekening hoort bij een lid') && str_contains($page, 'member_id=72&refund_tx=5">Koppel die bij het lid</a>'), "An account of one member links to that member's refunds");
 check(str_contains($page, 'Gebruik dan Terugbetalen bij <a href="https://example.test/wp-admin/admin.php?page=avbk-members&member_id=72&refund_tx=5">Bram Jansen</a> of <a href="https://example.test/wp-admin/admin.php?page=avbk-members&member_id=71&refund_tx=5">Anna Jansen</a>.'), 'No returned payment found: links to Terugbetalen of each account holder');

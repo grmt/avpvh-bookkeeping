@@ -3244,7 +3244,7 @@ class AVBK_DB {
             return [];
         }
         return $wpdb->get_results($wpdb->prepare(
-            "SELECT e.id, e.transaction_id, e.kind, t.transaction_date, t.amount, t.counterparty_name
+            "SELECT e.id, e.transaction_id, e.related_transaction_id, e.kind, t.transaction_date, t.amount, t.counterparty_name, t.second_approved_by
              FROM {$wpdb->prefix}avb_expenses e
              JOIN {$wpdb->prefix}avb_transactions t ON t.id = e.transaction_id
              WHERE e.dispute_id = %d
