@@ -40,3 +40,25 @@ function avbk_public_registration_allowed(string $email): bool {
     return avbk_public_rate_limit('registration_ip', (string) ($_SERVER['REMOTE_ADDR'] ?? ''), 10, 900)
         && avbk_public_rate_limit('registration_email', $email, 3, 3600);
 }
+
+/**
+ * The single sign-on (Authelia) base URL from avpvh-members, without a
+ * trailing slash, or '' when the site has no single sign-on.
+ */
+function avbk_sso_url(): string {
+    if (class_exists('AVPVH_Nav_Auth') && method_exists('AVPVH_Nav_Auth', 'authelia_url')) {
+        return rtrim((string) AVPVH_Nav_Auth::authelia_url(), '/');
+    }
+    if (class_exists('AVPVH_Nav_Auth') && defined('AVPVH_Nav_Auth::AUTHELIA_URL')) {
+        return rtrim((string) constant('AVPVH_Nav_Auth::AUTHELIA_URL'), '/');
+    }
+    return '';
+}
+
+/** Where a member sets or resets their password: the single sign-on page for $email, else WordPress's own. */
+function avbk_password_reset_url(string $email): string {
+    $sso = avbk_sso_url();
+    return $sso !== ''
+        ? add_query_arg('username', rawurlencode($email), $sso . '/reset-password/step1')
+        : wp_lostpassword_url();
+}

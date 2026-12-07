@@ -15,4 +15,8 @@ assert.ok(!links.href("https://auth.example.test/reset?name='test'&next=1", auth
 context.window.location = { origin: 'http://localhost:8080', protocol: 'http:' };
 assert.equal(links.href('/avpvh-login/', auth), 'http://localhost:8080/avpvh-login/');
 assert.equal(links.href('https://auth.example.test/reset', auth), 'https://auth.example.test/reset');
+// No single sign-on: links on this site still work, an outside reset page never does.
+context.window.location = { origin: 'https://example.test', protocol: 'https:' };
+assert.equal(links.href('https://example.test/wp-login.php?action=lostpassword', ''), 'https://example.test/wp-login.php?action=lostpassword');
+assert.equal(links.href('https://auth.example.test/reset-password/step1', ''), '/avpvh-login/');
 console.log('Order account links preserve configured authentication and local development URLs.');

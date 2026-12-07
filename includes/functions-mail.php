@@ -26,7 +26,8 @@ const AVBK_MAIL_KINDS = [
  * (treasurer) or 'declaraties' (mailed-in receipts).
  *
  * The roles and their addresses belong to avpvh-members
- * (AVPVH_Roles::role_email()); without it, the 'avpvh_role_email' filter
+ * (AVPVH_Roles::role_email($slug, false): its own address only, so
+ * the old settings below still count); without it, the 'avpvh_role_email' filter
  * can supply one. Until a site has the address in avpvh-members, the old
  * bookkeeping settings for the treasurer and the receipt inbox still count.
  *
@@ -38,7 +39,7 @@ const AVBK_MAIL_KINDS = [
 function avbk_role_email(string $role, bool $fallback = true): string {
     $email = '';
     if (class_exists('AVPVH_Roles') && method_exists('AVPVH_Roles', 'role_email')) {
-        $email = (string) AVPVH_Roles::role_email($role);
+        $email = (string) AVPVH_Roles::role_email($role, false);
     }
     if ($email === '' && function_exists('apply_filters')) {
         $email = (string) apply_filters('avpvh_role_email', '', $role);

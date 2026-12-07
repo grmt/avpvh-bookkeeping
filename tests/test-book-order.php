@@ -4,6 +4,8 @@
  * No real names in tests or test data (see AGENTS.md).
  */
 define('ABSPATH', __DIR__ . '/');
+// avpvh-members' single sign-on, so the password links go to its reset page.
+final class AVPVH_Nav_Auth { public static function authelia_url(): string { return 'https://auth.example.test'; } }
 define('AVBK_PLUGIN_DIR', dirname(__DIR__) . '/');
 define('AVBK_PLUGIN_URL', 'https://example.test/wp-content/plugins/avpvh-bookkeeping/');
 

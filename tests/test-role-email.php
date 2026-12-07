@@ -56,12 +56,16 @@ check(avbk_role_email('declaraties') === 'penningmeester@example.org', 'declarat
 // avpvh-members' role catalogue wins over everything (declared here, not hoisted to the top).
 if (!class_exists('AVPVH_Roles')) {
     final class AVPVH_Roles {
-        public static function role_email(string $slug): string {
+        public static array $fallbacks = [];
+        public static function role_email(string $slug, bool $fallback = true): string {
+            self::$fallbacks[] = $fallback;
             return $slug === 'declaraties' ? 'declaraties@example.org' : '';
         }
     }
 }
 check(avbk_role_email('declaraties', false) === 'declaraties@example.org', 'avpvh-members supplies the role address');
 check(avbk_role_email('penningmeester') === 'penningmeester@example.org', 'a role avpvh-members leaves empty goes to the filter');
+
+check(AVPVH_Roles::$fallbacks !== [] && !in_array(true, AVPVH_Roles::$fallbacks, true), 'avpvh-members is asked for the address of the role itself, without its fallback');
 
 echo $failed ? "FAIL\n" : "All role e-mail checks passed\n";

@@ -70,7 +70,7 @@ class AVBK_Book_Order implements AVBK_Component {
     }
 
     private function render_form(): string {
-        $auth_origin = (class_exists('AVPVH_Nav_Auth') && defined('AVPVH_Nav_Auth::AUTHELIA_URL')) ? AVPVH_Nav_Auth::AUTHELIA_URL : 'https://auth.avphilipsvanhorne.nl';
+        $auth_origin = avbk_sso_url();
         $title               = get_option('avbk_book_title', self::DEFAULT_TITLE) ?: self::DEFAULT_TITLE;
         $price               = (float) (get_option('avbk_book_price', self::DEFAULT_PRICE) ?: self::DEFAULT_PRICE);
         $price_note          = get_option('avbk_book_price_note', self::DEFAULT_PRICE_NOTE) ?: self::DEFAULT_PRICE_NOTE;
@@ -180,8 +180,7 @@ class AVBK_Book_Order implements AVBK_Component {
                                 </div>
                             <?php elseif ($email_check === 'already_active') : ?>
                                 <?php
-                                $authelia_url = (class_exists('AVPVH_Nav_Auth') && defined('AVPVH_Nav_Auth::AUTHELIA_URL')) ? AVPVH_Nav_Auth::AUTHELIA_URL : 'https://auth.avphilipsvanhorne.nl';
-                                $reset_url = add_query_arg('username', rawurlencode($checked_email), rtrim($authelia_url, '/') . '/reset-password/step1');
+                                $reset_url = avbk_password_reset_url($checked_email);
                                 ?>
                                 <div class="avbk-book-notice avbk-book-notice-info">
                                     <p>Dit e-mailadres is bekend en je account is al actief. <a href="<?php echo esc_url($login_url); ?>">Log hier in</a> om direct te bestellen. Weet je je wachtwoord niet meer? <a href="<?php echo esc_url($reset_url); ?>" target="_blank" rel="noopener">Wachtwoord opnieuw instellen</a>.</p>
@@ -961,10 +960,7 @@ class AVBK_Book_Order implements AVBK_Component {
         }
 
         $member = AVBK_DB::find_member_by_email($email);
-        $authelia_url = (class_exists('AVPVH_Nav_Auth') && defined('AVPVH_Nav_Auth::AUTHELIA_URL'))
-            ? AVPVH_Nav_Auth::AUTHELIA_URL
-            : 'https://auth.avphilipsvanhorne.nl';
-        $reset_url = add_query_arg('username', rawurlencode($email), rtrim($authelia_url, '/') . '/reset-password/step1');
+        $reset_url = avbk_password_reset_url($email);
         $login_url = add_query_arg('redirect_to', $page_url, home_url('/avpvh-login/'));
 
         if (!$member) {
