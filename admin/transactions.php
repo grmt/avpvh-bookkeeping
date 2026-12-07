@@ -290,7 +290,7 @@ function avbk_render_transaction_refunds(object $tx): void {
     }
     $expense = AVBK_DB::get_expense_for_transaction((int) $tx->id);
     if ($expense) : ?>
-                        <div><?php echo esc_html(AVBK_Expenses::summary($expense)); ?><?php if ($expense->document_path !== '') : ?> (<a href="<?php echo esc_url(AVBK_Expenses::document_url($expense)); ?>" target="_blank" rel="noopener">document</a>)<?php endif; ?></div>
+                        <div><?php echo esc_html(AVBK_Expenses::summary($expense)); ?><?php if ($expense->document_path !== '') : ?> (<a href="<?php echo esc_url(AVBK_Expenses::document_url($expense)); ?>" target="_blank" rel="noopener">document</a>)<?php endif; ?><?php if (!empty($expense->dispute_id)) : ?> (<a href="<?php echo esc_url(AVBK_Expenses::dispute_url((int) $expense->dispute_id)); ?>">bericht #<?php echo esc_html((int) $expense->dispute_id); ?></a>)<?php endif; ?></div>
     <?php elseif (!$refunds && $tx->status === 'ignored' && empty($tx->duplicate_of)) : ?>
                         <a href="<?php echo esc_url(add_query_arg(['page' => 'avbk-expenses'], admin_url('admin.php')) . '#tx-' . (int) $tx->id); ?>">Verantwoorden</a>
     <?php elseif (!$refunds) : ?>

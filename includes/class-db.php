@@ -1281,6 +1281,19 @@ class AVBK_DB {
         if (version_compare($version, '1.58', '<') && self::install_reimbursement_draft_schema()) {
             update_option('avbk_db_version', '1.58');
         }
+        if (version_compare($version, '1.59', '<') && self::install_expense_dispute_schema()) {
+            update_option('avbk_db_version', '1.59');
+        }
+    }
+
+    /** Uitgaven: allow linking an explained outgoing payment to a member conversation/complaint (avb_disputes). */
+    private static function install_expense_dispute_schema(): bool {
+        global $wpdb;
+        $table = "{$wpdb->prefix}avb_expenses";
+        if (!$wpdb->get_row("SHOW COLUMNS FROM $table LIKE 'dispute_id'")) { // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name only.
+            $wpdb->query("ALTER TABLE $table ADD COLUMN dispute_id INT UNSIGNED NULL AFTER reimbursement_id, ADD KEY dispute_id (dispute_id)"); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- fixed DDL.
+        }
+        return (bool) $wpdb->get_row("SHOW COLUMNS FROM $table LIKE 'dispute_id'"); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name only.
     }
 
     /** Declaraties: allow saving an in-progress declaration as a 'draft' before submitting. */
@@ -1476,6 +1489,7 @@ class AVBK_DB {
             related_transaction_id INT UNSIGNED NULL,
             related_previous VARCHAR(60) NOT NULL DEFAULT '',
             reimbursement_id INT UNSIGNED NULL,
+            dispute_id INT UNSIGNED NULL,
             reimbursement_marked_paid TINYINT(1) UNSIGNED NOT NULL DEFAULT 0,
             note VARCHAR(500) NOT NULL DEFAULT '',
             document_path VARCHAR(255) NOT NULL DEFAULT '',
@@ -1487,7 +1501,8 @@ class AVBK_DB {
             KEY kind (kind),
             KEY activity_id (activity_id),
             KEY related_transaction_id (related_transaction_id),
-            KEY reimbursement_id (reimbursement_id)
+            KEY reimbursement_id (reimbursement_id),
+            KEY dispute_id (dispute_id)
         ) {$wpdb->get_charset_collate()};");
         return self::table_exists('avb_expenses');
     }
@@ -3214,6 +3229,30 @@ class AVBK_DB {
         return $wpdb->update("{$wpdb->prefix}avb_dispute_events", ['delivery_status' => $status], ['id' => $event_id]) !== false;
     }
 
+    /** @return object[] All conversations (open and resolved), newest first, for linking to an expense. */
+    public static function get_all_disputes(): array {
+        global $wpdb;
+        return $wpdb->get_results(
+            "SELECT * FROM {$wpdb->prefix}avb_disputes ORDER BY COALESCE(last_message_at, created_at) DESC, id DESC LIMIT 200"
+        ) ?: [];
+    }
+
+    /** @return object[] Explained outgoing transactions linked to a conversation/complaint. */
+    public static function get_expenses_for_dispute(int $dispute_id): array {
+        global $wpdb;
+        if (!$dispute_id) {
+            return [];
+        }
+        return $wpdb->get_results($wpdb->prepare(
+            "SELECT e.id, e.transaction_id, e.kind, t.transaction_date, t.amount, t.counterparty_name
+             FROM {$wpdb->prefix}avb_expenses e
+             JOIN {$wpdb->prefix}avb_transactions t ON t.id = e.transaction_id
+             WHERE e.dispute_id = %d
+             ORDER BY t.transaction_date DESC, e.id DESC",
+            $dispute_id
+        )) ?: [];
+    }
+
     public static function get_disputes(string $status = 'open'): array {
         global $wpdb;
         return $wpdb->get_results($wpdb->prepare(
@@ -4870,13 +4909,13 @@ class AVBK_DB {
         if ($reimbursement && $reimbursement->status === 'pending') {
             self::mark_reimbursement_paid($reimbursement_id, (int) $user_id);
         }
-        self::audit('expense.added', 'transaction', $transaction_id, ['expense_id' => $expense_id, 'kind' => (string) $data['kind'], 'related_transaction_id' => $related_id ?: null, 'reimbursement_id' => $reimbursement_id ?: null]);
+        self::audit('expense.added', 'transaction', $transaction_id, ['expense_id' => $expense_id, 'kind' => (string) $data['kind'], 'related_transaction_id' => $related_id ?: null, 'reimbursement_id' => $reimbursement_id ?: null, 'dispute_id' => !empty($data['dispute_id']) ? (int) $data['dispute_id'] : null]);
         return $expense_id;
     }
 
     /**
      * Changes an explanation's own fields (kind, category, supplier,
-     * activity, note, document). A change takes back an earlier Tweede
+     * activity, dispute, note, document). A change takes back an earlier Tweede
      * controle: what was approved is no longer what is there.
      *
      * @param array<string, mixed> $data Only the fields that change.
@@ -4884,7 +4923,7 @@ class AVBK_DB {
     public static function update_expense(int $expense_id, array $data): bool {
         global $wpdb;
         $expense = self::get_expense($expense_id);
-        $data = array_intersect_key($data, array_flip(['kind', 'category', 'supplier', 'activity_id', 'note', 'document_path', 'document_name']));
+        $data = array_intersect_key($data, array_flip(['kind', 'category', 'supplier', 'activity_id', 'dispute_id', 'note', 'document_path', 'document_name']));
         if (!$expense || !$data) {
             return false;
         }

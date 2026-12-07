@@ -174,7 +174,7 @@ class AVBK_Expenses implements AVBK_Component {
      * The posted fields, without those that don't belong to the kind.
      * Shared with AVBK_Expense_Edits.
      *
-     * @return array{supplier: string, category: string, note: string, activity_id: int, reimbursement_id: int, related_transaction_id: int}
+     * @return array{supplier: string, category: string, note: string, activity_id: int, dispute_id: int, reimbursement_id: int, related_transaction_id: int}
      */
     public static function posted_input(string $kind): array {
         // phpcs:disable WordPress.Security.NonceVerification.Missing -- handle_explain() and AVBK_Expense_Edits::handle_edit() checked the nonce.
@@ -183,6 +183,7 @@ class AVBK_Expenses implements AVBK_Component {
             'category'               => sanitize_text_field(wp_unslash($_POST['category'] ?? '')),
             'note'                   => sanitize_textarea_field(wp_unslash($_POST['note'] ?? '')),
             'activity_id'            => (int) ($_POST['activity_id'] ?? 0),
+            'dispute_id'             => (int) ($_POST['dispute_id'] ?? 0),
             'reimbursement_id'       => $kind === 'reimbursement' ? (int) ($_POST['reimbursement_id'] ?? 0) : 0,
             'related_transaction_id' => $kind === 'returned_payment' ? (int) ($_POST['related_transaction_id'] ?? 0) : 0,
         ];
@@ -241,6 +242,7 @@ class AVBK_Expenses implements AVBK_Component {
         if ($rejection !== null) {
             return $rejection;
         }
+        $dispute_id = !empty($input['dispute_id']) && AVBK_DB::get_dispute((int) $input['dispute_id']) ? (int) $input['dispute_id'] : 0;
         [$document, $document_name] = self::save_document($upload, $requested_document);
         $saved = AVBK_DB::insert_expense([
             'transaction_id'         => $transaction_id,
@@ -248,6 +250,7 @@ class AVBK_Expenses implements AVBK_Component {
             'category'               => $input['category'],
             'supplier'               => $input['supplier'],
             'activity_id'            => $input['activity_id'] ?: null,
+            'dispute_id'             => $dispute_id ?: null,
             'note'                   => $input['note'],
             'related_transaction_id' => $related_id ?: null,
             'reimbursement_id'       => $reimbursement_id ?: null,
@@ -290,6 +293,11 @@ class AVBK_Expenses implements AVBK_Component {
     /** Link that shows an expense's document to the penningmeester. */
     public static function document_url(object $expense): string {
         return add_query_arg(['action' => 'avbk_view_expense_document', 'id' => (int) $expense->id], admin_url('admin-post.php'));
+    }
+
+    /** Link to the conversation/complaint tied to an expense, on the Berichten page. */
+    public static function dispute_url(int $dispute_id): string {
+        return add_query_arg(['page' => 'avbk-disputes', 'dispute_id' => $dispute_id], admin_url('admin.php')) . '#avbk-dispute-' . $dispute_id;
     }
 
     /** One-line description of an explanation, for lists and Tweede controle. */

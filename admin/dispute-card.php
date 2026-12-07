@@ -11,6 +11,7 @@ $recipient = AVBK_Disputes::recipient($dispute);
 $email = $recipient ? (string) ($recipient->email ?? '') : '';
 $can_reply = (bool) is_email($email);
 $events = AVBK_DB::get_dispute_events((int) $dispute->id);
+$linked_expenses = AVBK_DB::get_expenses_for_dispute((int) $dispute->id);
 $fee_item = !empty($dispute->fee_item_id) ? AVBK_DB::get_fee_item((int) $dispute->fee_item_id) : null;
 $draft = get_transient('avbk_dispute_draft_' . get_current_user_id() . '_' . $dispute->id);
 $draft = is_array($draft) ? $draft : [];
@@ -31,6 +32,12 @@ $event_labels = ['reply' => 'Antwoord', 'member_message' => 'Bericht van', 'note
         <?php if (!empty($dispute->submitted_by_member_id) && $recipient && (int) $recipient->id !== (int) $dispute->member_id) : ?>
             · Ingediend door <?php echo esc_html(avpvh_format_name($recipient, 'list')); ?>
         <?php endif; ?>
+        <?php foreach ($linked_expenses as $linked_expense) :
+            $expense_year = (int) wp_date('Y', strtotime($linked_expense->transaction_date));
+            $expense_url = add_query_arg(['page' => 'avbk-expenses', 'tab' => 'explained', 'year' => $expense_year], admin_url('admin.php')) . '#expense-' . (int) $linked_expense->id;
+            ?>
+            · Uitgave: <a href="<?php echo esc_url($expense_url); ?>">&euro; <?php echo esc_html(number_format((float) $linked_expense->amount, 2, ',', '.')); ?> (<?php echo esc_html(wp_date('d-m-Y', strtotime($linked_expense->transaction_date))); ?>)</a>
+        <?php endforeach; ?>
     </p>
     <?php avbk_render_dispute_history($dispute, $events, $event_labels); ?>
 

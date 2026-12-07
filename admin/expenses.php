@@ -76,23 +76,71 @@ function avbk_render_expenses_notices(): void {
 }
 
 /**
- * The category suggestions and the activities, once for the whole page;
- * assets/expenses.js copies the activities into each form's select.
+ * The category suggestions, activities and conversations, once for the whole
+ * page; assets/expenses.js copies the templates into each form's selects.
  *
- * @param object[] $activities
- * @param string[] $categories
+ * @param object[]           $activities
+ * @param string[]           $categories
+ * @param object[]           $disputes
+ * @param array<int, object> $members_by_id
  */
-function avbk_render_expense_lists(array $activities, array $categories): void {
+function avbk_render_expense_lists(array $activities, array $categories, array $disputes = [], array $members_by_id = []): void {
     ?>
     <datalist id="avbk-expense-categories">
         <?php foreach ($categories as $category) : ?><option value="<?php echo esc_attr($category); ?>"></option><?php endforeach; ?>
     </datalist>
     <template id="avbk-expense-activities"><?php foreach ($activities as $activity) : ?><option value="<?php echo esc_attr($activity->id); ?>"><?php echo esc_html(avbk_expense_activity_label($activity)); ?></option><?php endforeach; ?></template>
+    <?php if ($disputes) : ?>
+    <template id="avbk-expense-disputes"><optgroup label="Alle berichten"><?php foreach ($disputes as $dispute) : ?><option value="<?php echo esc_attr($dispute->id); ?>"><?php echo esc_html(avbk_expense_dispute_label($dispute, $members_by_id)); ?></option><?php endforeach; ?></optgroup></template>
+    <?php endif; ?>
     <?php
 }
 
 function avbk_expense_activity_label(object $activity): string {
     return $activity->name . ' (' . $activity->year . ')';
+}
+
+/**
+ * One-line label for a conversation/complaint in the expense dropdown.
+ *
+ * @param array<int, object> $members_by_id
+ */
+function avbk_expense_dispute_label(object $dispute, array $members_by_id = []): string {
+    $subject = trim((string) ($dispute->subject ?? '')) !== '' ? (string) $dispute->subject : 'Bericht #' . (int) $dispute->id;
+    $member = $members_by_id[(int) $dispute->member_id] ?? AVPVH_DB::get_member((int) $dispute->member_id);
+    $parts = ['#' . (int) $dispute->id, $subject];
+    if ($member) {
+        $parts[] = avpvh_format_name($member, 'list');
+    }
+    if (!empty($dispute->created_at)) {
+        $parts[] = wp_date('d-m-Y', strtotime((string) $dispute->created_at));
+    }
+    return implode(' — ', $parts);
+}
+
+/**
+ * Conversations involving any of the suggested members for this transaction.
+ *
+ * @param object[] $disputes
+ * @param object[] $members
+ * @return object[]
+ */
+function avbk_expense_disputes_for_members(array $disputes, array $members): array {
+    $ids = array_map(static fn($member) => (int) $member->id, $members);
+    if (!$ids) {
+        return [];
+    }
+    return array_values(array_filter($disputes, static fn($dispute) => in_array((int) $dispute->member_id, $ids, true)
+        || in_array((int) ($dispute->submitted_by_member_id ?? 0), $ids, true)));
+}
+
+/** @param object[] $members @return array<int, object> */
+function avbk_expense_members_by_id(array $members): array {
+    $by_id = [];
+    foreach ($members as $member) {
+        $by_id[(int) $member->id] = $member;
+    }
+    return $by_id;
 }
 
 /** @return string[] Categories for the suggestions: the ones used before, then the defaults. */
@@ -110,16 +158,21 @@ function avbk_render_expenses_open(int $min_year, int $closed_through_year): voi
         <p>Alle uitgaande betalingen zijn verantwoord.</p>
         <?php return;
     endif;
+    $members = AVBK_DB::get_payable_members();
+    $disputes = AVBK_DB::get_all_disputes();
+    $members_by_id = avbk_expense_members_by_id($members);
     $context = [
         'activities'     => AVPVH_DB::get_activities(),
         'reimbursements' => AVBK_DB::get_reimbursement_candidates(),
         'categories'     => avbk_expense_categories(),
-        'members'        => AVBK_DB::get_payable_members(),
+        'members'        => $members,
+        'members_by_id'  => $members_by_id,
+        'disputes'       => $disputes,
     ];
     ?>
     <?php // Every member once for the whole page; assets/expenses.js copies them into each "Bon opvragen" select. ?>
     <template id="avbk-expense-members"><optgroup label="Alle leden"><?php foreach ($context['members'] as $member) : ?><option value="<?php echo esc_attr($member->id); ?>"><?php echo esc_html(avpvh_format_name($member, 'list')); ?></option><?php endforeach; ?></optgroup></template>
-    <?php avbk_render_expense_lists($context['activities'], $context['categories']); ?>
+    <?php avbk_render_expense_lists($context['activities'], $context['categories'], $disputes, $members_by_id); ?>
     <?php foreach ($transactions as $tx) {
         avbk_render_expense_form($tx, $context);
     }
@@ -157,6 +210,7 @@ function avbk_render_expense_form(object $tx, array $context): void {
             <?php avbk_render_expense_detail_fields($field, ['supplier' => (string) $tx->counterparty_name], 'of sleep het bestand op deze betaling'); ?>
             <?php avbk_render_expense_reimbursement_field($field, $reimbursements, (float) $tx->amount); ?>
             <?php avbk_render_expense_returned_field($field, $returned, (float) $tx->amount, avbk_expense_refund_links($suggestions, (int) $tx->id), (string) $tx->counterparty_iban); ?>
+            <?php avbk_render_expense_dispute_field($field, 0, avbk_expense_disputes_for_members($context['disputes'], $suggestions), $context['members_by_id']); ?>
             <?php avbk_render_expense_note_field($field, ''); ?>
             <button type="submit" class="button button-primary">Verantwoorden</button>
         </form>
@@ -222,6 +276,30 @@ function avbk_render_expense_note_field(string $field, string $note): void {
             <p data-kinds="invoice reimbursement returned_payment bank_costs transfer other">
                 <label for="<?php echo esc_attr($field); ?>-note">Toelichting<span data-kinds="other"> (verplicht bij Overig)</span></label><br>
                 <textarea name="note" id="<?php echo esc_attr($field); ?>-note" rows="2" class="large-text" maxlength="500"><?php echo esc_textarea($note); ?></textarea>
+            </p>
+    <?php
+}
+
+/**
+ * Optional link to a member conversation/complaint (Berichten).
+ *
+ * @param object[]           $suggested_disputes
+ * @param array<int, object> $members_by_id
+ */
+function avbk_render_expense_dispute_field(string $field, int $selected_id, array $suggested_disputes = [], array $members_by_id = []): void {
+    ?>
+            <p data-kinds="invoice reimbursement returned_payment bank_costs transfer other">
+                <label for="<?php echo esc_attr($field); ?>-dispute">Bericht / klacht (optioneel)</label><br>
+                <select name="dispute_id" id="<?php echo esc_attr($field); ?>-dispute" style="max-width:36em" data-options="avbk-expense-disputes" data-value="<?php echo esc_attr($selected_id); ?>">
+                    <option value="0">&mdash; geen &mdash;</option>
+                    <?php if ($suggested_disputes) : ?>
+                        <optgroup label="Berichten van dit lid">
+                            <?php foreach ($suggested_disputes as $dispute) : ?>
+                                <option value="<?php echo esc_attr($dispute->id); ?>"><?php echo esc_html(avbk_expense_dispute_label($dispute, $members_by_id)); ?></option>
+                            <?php endforeach; ?>
+                        </optgroup>
+                    <?php endif; ?>
+                </select>
             </p>
     <?php
 }
@@ -433,7 +511,8 @@ function avbk_render_expenses_explained(): void {
     foreach ($activities as $activity) {
         $activity_labels[(int) $activity->id] = avbk_expense_activity_label($activity);
     }
-    avbk_render_expense_lists($activities, avbk_expense_categories());
+    $disputes = AVBK_DB::get_all_disputes();
+    avbk_render_expense_lists($activities, avbk_expense_categories(), $disputes);
     ?>
     <p class="description">Filter in de velden onder de kolomkoppen en klik op een kolomkop om te sorteren; het totaal onderaan telt de zichtbare uitgaven. Met &ldquo;bewerken&rdquo; pas je een verantwoording aan; die moet daarna opnieuw door Tweede controle.</p>
     <div data-avpvh-sortable>
@@ -488,7 +567,14 @@ function avbk_render_expense_row(object $expense, array $activity_labels, int $y
                 <td><?php echo esc_html(AVBK_Expenses::KINDS[$expense->kind] ?? $expense->kind); ?></td>
                 <td data-filter-value="<?php echo esc_attr($expense->category !== '' ? $expense->category : 'geen'); ?>"><?php echo esc_html($expense->category); ?></td>
                 <td data-filter-value="<?php echo esc_attr($activity !== '' ? $activity : 'geen'); ?>"><?php echo esc_html($activity); ?></td>
-                <td><?php echo esc_html(implode(' — ', AVBK_Expenses::details($expense))); ?></td>
+                <td><?php
+                    $details = implode(' — ', AVBK_Expenses::details($expense));
+                    echo esc_html($details);
+                    if (!empty($expense->dispute_id)) :
+                        echo $details !== '' ? ' — ' : '';
+                        ?><a href="<?php echo esc_url(AVBK_Expenses::dispute_url((int) $expense->dispute_id)); ?>">bericht #<?php echo esc_html((int) $expense->dispute_id); ?></a><?php
+                    endif;
+                ?></td>
                 <td data-filter-value="<?php echo $has_document ? 'met document' : 'zonder document'; ?>"><?php if ($has_document) : ?><a href="<?php echo esc_url(AVBK_Expenses::document_url($expense)); ?>" target="_blank" rel="noopener">bekijk</a><?php else : ?>&mdash;<?php endif; ?></td>
                 <td><?php echo $expense->second_approved_by ? 'akkoord' : 'wacht'; ?></td>
                 <td style="white-space:nowrap">
@@ -526,6 +612,7 @@ function avbk_render_expense_edit_dialog(object $expense, string $dialog, int $y
                                 'activity_id'  => $expense->activity_id,
                                 'document_url' => (string) $expense->document_path !== '' ? AVBK_Expenses::document_url($expense) : '',
                             ], 'of sleep het bestand hierop'); ?>
+                            <?php avbk_render_expense_dispute_field($field, (int) ($expense->dispute_id ?? 0)); ?>
                             <?php avbk_render_expense_note_field($field, (string) $expense->note); ?>
                             <p>
                                 <button type="submit" class="button button-primary">Opslaan</button>

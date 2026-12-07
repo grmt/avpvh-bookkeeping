@@ -112,6 +112,9 @@ function avbk_render_second_approval_refunds($tx): void {
         if ($expense->document_path !== '') {
             echo ' (<a href="' . esc_url(AVBK_Expenses::document_url($expense)) . '" target="_blank" rel="noopener">document</a>)';
         }
+        if (!empty($expense->dispute_id)) {
+            echo ' (<a href="' . esc_url(AVBK_Expenses::dispute_url((int) $expense->dispute_id)) . '">bericht #' . esc_html((int) $expense->dispute_id) . '</a>)';
+        }
         echo '<br>';
     }
     if (!$refunds && !$expense) {
