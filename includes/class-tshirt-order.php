@@ -149,7 +149,6 @@ class AVBK_Tshirt_Order implements AVBK_Component {
     }
 
     private function render_form(): string {
-        $auth_origin = avbk_sso_url();
         $title               = get_option('avbk_tshirt_title', self::DEFAULT_TITLE) ?: self::DEFAULT_TITLE;
         $price               = (float) (get_option('avbk_tshirt_price', self::DEFAULT_PRICE) ?: self::DEFAULT_PRICE);
         $price_note          = get_option('avbk_tshirt_price_note', self::DEFAULT_PRICE_NOTE) ?: self::DEFAULT_PRICE_NOTE;
@@ -293,7 +292,7 @@ class AVBK_Tshirt_Order implements AVBK_Component {
                         <p class="avbk-book-check-email-prompt">
                             Weet je niet of je al bekend bent? Vul dan eerst hier je e-mailadres in. Als dat e-mailadres bekend is, maar je bent nog nooit ingelogd, dan krijg je een mailtje met een link om een wachtwoord aan te maken:
                         </p>
-                        <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="avbk-book-check-email-form" id="avbk-check-email-form" data-auth-origin="<?php echo esc_attr($auth_origin); ?>">
+                        <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="avbk-book-check-email-form" id="avbk-check-email-form" data-auth-origin="<?php echo esc_attr(avbk_sso_url()); ?>">
                             <?php wp_nonce_field('avbk_check_tshirt_email'); ?>
                             <input type="hidden" name="action" value="avbk_check_tshirt_email">
                             <input type="hidden" name="page_url" value="<?php echo esc_url($page_url); ?>">
