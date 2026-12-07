@@ -12,7 +12,12 @@ function add_action(...$args): void {}
 function check_admin_referer($action) { return true; }
 function current_user_can($cap) { return $GLOBALS['can_manage'] ?? true; }
 function wp_die($message, $code = 0) { throw new RuntimeException((string) $message); }
-function wp_safe_redirect($url) { $GLOBALS['redirect'] = $url; throw new Redirected(); }
+function wp_safe_redirect($url) {
+    $GLOBALS['redirect'] = $url;
+    if ($GLOBALS['throw_on_redirect'] ?? true) {
+        throw new Redirected();
+    }
+}
 function admin_url($path = '') { return 'https://example.test/wp-admin/' . $path; }
 function add_query_arg($args, $url) { return $url . '?' . http_build_query($args); }
 function wp_unslash($v) { return $v; }
@@ -114,4 +119,11 @@ ob_start();
 avbk_render_review_queue_status_notices();
 check(str_contains((string) ob_get_clean(), 'kon niet als teruggestort worden gemarkeerd'), 'Error notice renders');
 
-exit($failures ? 1 : 0);
+if ($failures) {
+    exit(1);
+}
+
+// Exercise the post-redirect exit; in handle_mark_returned() as the final step.
+$GLOBALS['throw_on_redirect'] = false;
+$_POST = ['transaction_id' => 255, 'outgoing_transaction_id' => 287, 'note' => ''];
+(new AVBK_Expenses())->handle_mark_returned();
