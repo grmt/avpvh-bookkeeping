@@ -10,7 +10,7 @@ define('AVBK_PLUGIN_DIR', dirname(__DIR__) . '/');
 final class Redirected extends Exception {}
 function add_action(...$args): void {}
 function check_admin_referer($action) { return true; }
-function current_user_can($cap) { return true; }
+function current_user_can($cap) { return $GLOBALS['can_manage'] ?? true; }
 function wp_die($message, $code = 0) { throw new RuntimeException((string) $message); }
 function wp_safe_redirect($url) { $GLOBALS['redirect'] = $url; throw new Redirected(); }
 function admin_url($path = '') { return 'https://example.test/wp-admin/' . $path; }
@@ -25,7 +25,7 @@ function wp_nonce_field($action) { echo '<input type="hidden" name="_wpnonce" va
 function submit_button($text, ...$args) { echo '<button type="submit">' . $text . '</button>'; }
 function avbk_log_failure(string $where, string $reason, array $ids = []): void { $GLOBALS['logged'][] = "$where: $reason"; }
 
-final class AVPVH_Roles { public static function current_user_has_role($role) { return true; } }
+final class AVPVH_Roles { public static function current_user_has_role($role) { return $GLOBALS['can_manage'] ?? true; } }
 final class AVBK_Matcher {
     public static function strip_name_field(string $d): string { return $d; }
 }
@@ -90,6 +90,18 @@ check(count(AVBK_DB::$inserted_expenses) === 1 && AVBK_DB::$inserted_expenses[0]
 $bad_url = submit_mark(['transaction_id' => 255, 'outgoing_transaction_id' => 288]);
 check(str_contains($bad_url, 'returned_marked=0') && str_ends_with($bad_url, '#tx-255'), 'Mismatched amount is refused and redirects back to the row');
 check(count(AVBK_DB::$inserted_expenses) === 1 && in_array('review mark returned: amount_mismatch', $GLOBALS['logged'] ?? [], true), 'Refusal logs reason and writes nothing');
+
+// 3b. register() hooks the action and unauthorized requests are rejected
+(new AVBK_Expenses())->register();
+$GLOBALS['can_manage'] = false;
+$denied = false;
+try {
+    (new AVBK_Expenses())->handle_mark_returned();
+} catch (RuntimeException $e) {
+    $denied = $e->getMessage() === 'Geen toegang.';
+}
+$GLOBALS['can_manage'] = true;
+check($denied, 'Unauthorized user is rejected by handle_mark_returned()');
 
 // 4. Notices
 $_GET = ['returned_marked' => '1'];

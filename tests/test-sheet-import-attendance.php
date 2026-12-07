@@ -120,6 +120,21 @@ check(isset(AVPVH_DB::$saved_participations[10]) && !isset(AVPVH_DB::$saved_part
 check(isset(AVBK_DB::$fee_items[10]) && !isset(AVBK_DB::$fee_items[11]), 'Fee item is created only for attending respondent');
 check((AVPVH_DB::$flags[10]['nieuwsbrief'] ?? false) === true && (AVPVH_DB::$flags[11]['nieuwsbrief'] ?? false) === true, 'Newsletter preference is still applied for the non-attending matched member');
 
+// 2b. Non-attending row when no newsletter column is configured
+AVPVH_DB::$flags = [];
+AVBK_Sheet_Import::save_config(8, [
+    'sheet_url'         => 'https://docs.google.com/spreadsheets/d/test-sheet-id/edit',
+    'header_row'        => 1,
+    'timestamp_column'  => 'A',
+    'attendance_column' => 'D',
+    'price_per_person'  => 75.0,
+    'slots'             => [
+        ['name' => 'B', 'email' => 'C', 'diet' => '', 'notes' => '', 'amount' => '', 'newsletter' => ''],
+    ],
+]);
+$no_nl = AVBK_Sheet_Import::import(8);
+check(count($no_nl['matched']) === 1 && AVPVH_DB::$flags === [], 'Without a newsletter column, non-attending rows touch neither participation nor flags');
+
 // 3. Settings form renders the attendance_column dropdown and fallback input
 ob_start();
 avbk_render_activity_sheet_settings(AVBK_Sheet_Import::get_config(8), ['A' => 'Timestamp', 'D' => 'Ben je erbij?'], [], 8);
