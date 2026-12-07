@@ -105,14 +105,20 @@ class AVBK_Expenses implements AVBK_Component {
 
     /**
      * Incoming payments this outgoing one may send back: same amount first,
-     * then the most recent.
+     * then the same account when known, then the most recent.
      *
-     * @param object[] $payments Each with ->id, ->amount, ->transaction_date.
+     * @param object[] $payments Each with ->id, ->amount, ->transaction_date (and optionally ->counterparty_iban).
      * @return object[]
      */
-    public static function rank_returned_candidates(array $payments, float $amount): array {
-        usort($payments, static fn($a, $b) => [abs((float) $b->amount - $amount) < 0.005, $b->transaction_date, $b->id]
-            <=> [abs((float) $a->amount - $amount) < 0.005, $a->transaction_date, $a->id]);
+    public static function rank_returned_candidates(array $payments, float $amount, string $iban = ''): array {
+        $iban = strtoupper(str_replace(' ', '', $iban));
+        $key = static fn($p) => [
+            abs((float) $p->amount - $amount) < 0.005,
+            $iban !== '' && strtoupper(str_replace(' ', '', (string) ($p->counterparty_iban ?? ''))) === $iban,
+            $p->transaction_date,
+            $p->id,
+        ];
+        usort($payments, static fn($a, $b) => $key($b) <=> $key($a));
         return $payments;
     }
 

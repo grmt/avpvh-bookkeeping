@@ -173,6 +173,15 @@ check(str_contains(avbk_expense_refund_links([], 7), 'via het <a href="https://e
 check(substr_count(avbk_expense_refund_links([$GLOBALS['member_rows'][71]], 7), '<a ') === 1 && !str_contains(avbk_expense_refund_links([$GLOBALS['member_rows'][71]], 7), ' of '), 'One member: one link');
 check(str_contains(avbk_expense_refund_links(array_values($GLOBALS['member_rows']), 7), 'Anna Jansen</a>, <a'), 'Three members: a list ending in "of"');
 
+// Returned-payment candidates: same account vs another account with the same amount
+$same_account_candidate = (object) ['id' => 81, 'transaction_date' => '2026-03-20', 'amount' => 32.0, 'counterparty_iban' => 'NL00TEST0000000001', 'counterparty_name' => 'A. Jansen', 'description' => 'T-shirts'];
+$other_account_candidate = (object) ['id' => 82, 'transaction_date' => '2026-03-19', 'amount' => 32.0, 'counterparty_iban' => 'NL00TEST0000000099', 'counterparty_name' => 'B. Jansen', 'description' => 'T-shirts'];
+ob_start();
+avbk_render_expense_returned_field('avbk-expense-5', [$same_account_candidate, $other_account_candidate], 32.0, 'via het Ledenoverzicht', 'NL00TEST0000000001');
+$returned_html = (string) ob_get_clean();
+check(str_contains($returned_html, '#81 — 20-03-2026 — € 32,00 — T-shirts · zelfde bedrag</option>'), 'Same-account candidate keeps compact label');
+check(str_contains($returned_html, '#82 — 19-03-2026 — € 32,00 — B. Jansen — T-shirts · zelfde bedrag · andere rekening</option>'), 'Other-account candidate shows counterparty name and andere rekening');
+
 // Notices
 foreach (['mailed' => 'notice-success', 'not_mailed' => 'mail is niet verstuurd', 'no_address' => 'geen bruikbaar e-mailadres', 'odd' => 'heeft een mail gekregen'] as $outcome => $expected) {
     $_GET = ['document_requested' => $outcome];

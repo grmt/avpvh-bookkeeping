@@ -5123,20 +5123,23 @@ class AVBK_DB {
     }
 
     /** @return object[] Incoming payments from the same account, before the outgoing one, not allocated and not sent back yet. */
+    /** @return object[] Earlier unallocated incoming payments from the same account or with the same amount, not already explained as returned. */
     public static function get_returned_payment_candidates(object $outgoing): array {
         global $wpdb;
-        if (trim((string) $outgoing->counterparty_iban) === '') {
-            return [];
-        }
+        $iban = trim((string) $outgoing->counterparty_iban);
+        $amount = (float) $outgoing->amount;
         return $wpdb->get_results($wpdb->prepare(
-            "SELECT t.id, t.transaction_date, t.amount, t.status, t.ignore_reason, t.description
+            "SELECT t.id, t.transaction_date, t.amount, t.status, t.ignore_reason, t.counterparty_name, t.counterparty_iban, t.description
              FROM {$wpdb->prefix}avb_transactions t
              WHERE t.direction = 'in' AND t.duplicate_of IS NULL
                AND t.status IN ('ignored', 'unmatched', 'suggested')
-               AND t.counterparty_iban = %s AND t.transaction_date <= %s
+               AND ((%s <> '' AND t.counterparty_iban = %s) OR ABS(t.amount - %f) < 0.005)
+               AND t.transaction_date <= %s
                AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}avb_expenses e WHERE e.related_transaction_id = t.id)
              ORDER BY t.transaction_date DESC LIMIT 20",
-            $outgoing->counterparty_iban,
+            $iban,
+            $iban,
+            $amount,
             $outgoing->transaction_date
         )) ?: [];
     }

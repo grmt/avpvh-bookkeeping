@@ -134,7 +134,7 @@ function avbk_render_expenses_open(int $min_year, int $closed_through_year): voi
 function avbk_render_expense_form(object $tx, array $context): void {
     $field = 'avbk-expense-' . (int) $tx->id;
     $failed_here = (int) ($_GET['tx'] ?? 0) === (int) $tx->id;
-    $returned = AVBK_Expenses::rank_returned_candidates(AVBK_DB::get_returned_payment_candidates($tx), (float) $tx->amount);
+    $returned = AVBK_Expenses::rank_returned_candidates(AVBK_DB::get_returned_payment_candidates($tx), (float) $tx->amount, (string) $tx->counterparty_iban);
     $reimbursements = AVBK_Expenses::rank_reimbursements($context['reimbursements'], (float) $tx->amount, (string) $tx->counterparty_iban);
     $member_id = $tx->counterparty_iban !== '' ? AVBK_DB::find_member_id_by_iban((string) $tx->counterparty_iban) : null;
     $suggestions = AVBK_Document_Requests::suggestions($tx, $context['members']);
@@ -156,7 +156,7 @@ function avbk_render_expense_form(object $tx, array $context): void {
             <?php avbk_render_expense_kind_field($field, AVBK_Expenses::KINDS, ''); ?>
             <?php avbk_render_expense_detail_fields($field, ['supplier' => (string) $tx->counterparty_name], 'of sleep het bestand op deze betaling'); ?>
             <?php avbk_render_expense_reimbursement_field($field, $reimbursements, (float) $tx->amount); ?>
-            <?php avbk_render_expense_returned_field($field, $returned, (float) $tx->amount, avbk_expense_refund_links($suggestions, (int) $tx->id)); ?>
+            <?php avbk_render_expense_returned_field($field, $returned, (float) $tx->amount, avbk_expense_refund_links($suggestions, (int) $tx->id), (string) $tx->counterparty_iban); ?>
             <?php avbk_render_expense_note_field($field, ''); ?>
             <button type="submit" class="button button-primary">Verantwoorden</button>
         </form>
@@ -354,28 +354,45 @@ function avbk_expense_refund_links(array $members, int $transaction_id): string 
  *
  * @param string $refund_links From avbk_expense_refund_links().
  */
-function avbk_render_expense_returned_field(string $field, array $returned, float $amount, string $refund_links): void {
+function avbk_render_expense_returned_field(string $field, array $returned, float $amount, string $refund_links, string $outgoing_iban = ''): void {
+    $normalized_iban = strtoupper(str_replace(' ', '', $outgoing_iban));
     ?>
             <p data-kinds="returned_payment">
                 <label for="<?php echo esc_attr($field); ?>-related">Teruggestorte betaling</label><br>
                 <?php if (!$returned) : ?>
-                    <span class="description">Geen eerdere, niet-toegewezen betaling van deze rekening gevonden. Was de betaling aan een bijdrage toegewezen? Gebruik dan Terugbetalen <?php echo wp_kses($refund_links, ['a' => ['href' => []]]); ?>.</span>
+                    <span class="description">Geen eerdere, niet-toegewezen betaling van deze rekening of met dit bedrag gevonden. Was de betaling aan een bijdrage toegewezen? Gebruik dan Terugbetalen <?php echo wp_kses($refund_links, ['a' => ['href' => []]]); ?>.</span>
                 <?php else : ?>
                     <select name="related_transaction_id" id="<?php echo esc_attr($field); ?>-related" style="max-width:36em">
                         <?php foreach ($returned as $payment) : ?>
-                            <option value="<?php echo esc_attr($payment->id); ?>"><?php echo esc_html(sprintf(
-                                '#%d — %s — € %s — %s%s',
-                                (int) $payment->id,
-                                wp_date('d-m-Y', strtotime($payment->transaction_date)),
-                                number_format((float) $payment->amount, 2, ',', '.'),
-                                mb_strimwidth(AVBK_Matcher::strip_name_field((string) $payment->description), 0, 60, '…'),
-                                abs((float) $payment->amount - $amount) < 0.005 ? ' · zelfde bedrag' : ''
-                            )); ?></option>
+                            <option value="<?php echo esc_attr($payment->id); ?>"><?php echo esc_html(avbk_expense_returned_option_label($payment, $amount, $normalized_iban)); ?></option>
                         <?php endforeach; ?>
                     </select>
                 <?php endif; ?>
             </p>
     <?php
+}
+
+/** Label of one candidate incoming payment in the returned-payment select. */
+function avbk_expense_returned_option_label(object $payment, float $amount, string $normalized_iban): string {
+    $payment_iban = strtoupper(str_replace(' ', '', (string) ($payment->counterparty_iban ?? '')));
+    $other_account = $normalized_iban !== '' && $payment_iban !== '' && $payment_iban !== $normalized_iban;
+    $parts = [
+        '#' . (int) $payment->id,
+        wp_date('d-m-Y', strtotime($payment->transaction_date)),
+        '€ ' . number_format((float) $payment->amount, 2, ',', '.'),
+    ];
+    if ($other_account && !empty($payment->counterparty_name)) {
+        $parts[] = (string) $payment->counterparty_name;
+    }
+    $parts[] = mb_strimwidth(AVBK_Matcher::strip_name_field((string) $payment->description), 0, 60, '…');
+    $label = implode(' — ', $parts);
+    if (abs((float) $payment->amount - $amount) < 0.005) {
+        $label .= ' · zelfde bedrag';
+    }
+    if ($other_account) {
+        $label .= ' · andere rekening';
+    }
+    return $label;
 }
 
 /** The explained expenses of one year, with totals per kind and category. */

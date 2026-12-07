@@ -58,11 +58,18 @@ check(reject('other', $out, ['note' => 'Cadeau spreker']) === null, 'Other with 
 
 // Ranking
 $ranked = AVBK_Expenses::rank_returned_candidates([
-    (object) ['id' => 5, 'amount' => 50.0, 'transaction_date' => '2026-03-25'],
-    (object) ['id' => 6, 'amount' => 300.0, 'transaction_date' => '2026-02-22'],
-    (object) ['id' => 7, 'amount' => 300.0, 'transaction_date' => '2026-03-20'],
+    (object) ['id' => 5, 'amount' => 50.0, 'transaction_date' => '2026-03-25', 'counterparty_iban' => 'NL00TEST0000000001'],
+    (object) ['id' => 6, 'amount' => 300.0, 'transaction_date' => '2026-02-22', 'counterparty_iban' => 'NL00TEST0000000001'],
+    (object) ['id' => 7, 'amount' => 300.0, 'transaction_date' => '2026-03-20', 'counterparty_iban' => 'NL00TEST0000000002'],
 ], 300.0);
 check(array_map(fn($p) => $p->id, $ranked) === [7, 6, 5], 'Same amount first, most recent first');
+
+$ranked_by_iban = AVBK_Expenses::rank_returned_candidates([
+    (object) ['id' => 5, 'amount' => 50.0, 'transaction_date' => '2026-03-25', 'counterparty_iban' => 'NL00TEST0000000001'],
+    (object) ['id' => 6, 'amount' => 300.0, 'transaction_date' => '2026-02-22', 'counterparty_iban' => 'NL00TEST0000000001'],
+    (object) ['id' => 7, 'amount' => 300.0, 'transaction_date' => '2026-03-20', 'counterparty_iban' => 'NL00TEST0000000002'],
+], 300.0, 'NL 00 TEST 0000 0000 01');
+check(array_map(fn($p) => $p->id, $ranked_by_iban) === [6, 7, 5], 'Same amount first, then same account over another account, then different amount');
 
 $ranked = AVBK_Expenses::rank_reimbursements([
     (object) ['id' => 1, 'amount' => 20.0, 'iban' => 'NL00TEST0000000001', 'status' => 'pending'],
