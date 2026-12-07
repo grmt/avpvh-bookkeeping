@@ -143,6 +143,7 @@ class AVBK_Expenses implements AVBK_Component {
 
     public function register(): void {
         add_action('admin_post_avbk_explain_expense', [$this, 'handle_explain']);
+        add_action('admin_post_avbk_mark_transaction_returned', [$this, 'handle_mark_returned']);
         add_action('admin_post_avbk_remove_expense', [$this, 'handle_remove']);
         add_action('admin_post_avbk_view_expense_document', [$this, 'handle_view_document']);
     }
@@ -167,6 +168,31 @@ class AVBK_Expenses implements AVBK_Component {
         }
         $anchor = $rejection !== null ? '#tx-' . $transaction_id : '';
         wp_safe_redirect(add_query_arg(['page' => 'avbk-expenses'] + $notice, admin_url('admin.php')) . $anchor);
+        exit;
+    }
+
+    /** Symmetric counterpart from Te controleren: marks an incoming payment as already returned via an outgoing transfer. */
+    public function handle_mark_returned(): void {
+        check_admin_referer('avbk_mark_transaction_returned');
+        if (!$this->can_manage()) {
+            wp_die(esc_html(self::NO_ACCESS), 403);
+        }
+        $incoming_id = (int) ($_POST['transaction_id'] ?? 0);
+        $outgoing_id = (int) ($_POST['outgoing_transaction_id'] ?? 0);
+        $rejection = $this->explain($outgoing_id, 'returned_payment', [
+            'supplier'               => '',
+            'category'               => '',
+            'note'                   => sanitize_textarea_field(wp_unslash($_POST['note'] ?? '')),
+            'activity_id'            => 0,
+            'dispute_id'             => (int) ($_POST['dispute_id'] ?? 0),
+            'reimbursement_id'       => 0,
+            'related_transaction_id' => $incoming_id,
+        ]);
+        if ($rejection !== null) {
+            avbk_log_failure('review mark returned', $rejection, ['transaction' => $incoming_id, 'outgoing' => $outgoing_id]);
+        }
+        $anchor = $rejection !== null ? '#tx-' . $incoming_id : '';
+        wp_safe_redirect(add_query_arg(['page' => 'avbk-review', 'returned_marked' => $rejection === null ? '1' : '0'], admin_url('admin.php')) . $anchor);
         exit;
     }
 

@@ -5183,6 +5183,25 @@ class AVBK_DB {
         )) ?: [];
     }
 
+    /** @return object[] Unexplained outgoing transfers on or after an incoming payment with the same amount, for marking the incoming payment as already returned from Te controleren. */
+    public static function get_outgoing_return_candidates(object $incoming): array {
+        global $wpdb;
+        $amount = (float) $incoming->amount;
+        return $wpdb->get_results($wpdb->prepare(
+            "SELECT t.id, t.transaction_date, t.amount, t.status, t.counterparty_name, t.counterparty_iban, t.description
+             FROM {$wpdb->prefix}avb_transactions t
+             WHERE t.direction = 'out' AND t.duplicate_of IS NULL
+               AND t.status = 'ignored'
+               AND ABS(t.amount - %f) < 0.005
+               AND t.transaction_date >= %s
+               AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}avb_expenses e WHERE e.transaction_id = t.id)
+               AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}avb_refunds r WHERE r.transaction_id = t.id)
+             ORDER BY t.transaction_date ASC, t.id ASC LIMIT 20",
+            $amount,
+            $incoming->transaction_date
+        )) ?: [];
+    }
+
     /** @return object[] Pending reimbursements and paid ones not linked to a transfer yet. */
     public static function get_reimbursement_candidates(): array {
         global $wpdb;
