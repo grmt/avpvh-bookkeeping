@@ -99,4 +99,26 @@ $candidates = find_candidates_for_row('NL00TEST0123456789', 'Mw A Hoef', 'Kledin
 $ids = array_map(fn($c) => $c['member']->id, $candidates);
 check($ids === [2], 'T-shirt paid by a co-owner without an order suggests the IBAN co-owner who has an open order');
 
+// A name read from the memo must not hide the account holder's own order:
+// a memo naming "Bram Visser" matched a member without any open book, while
+// the single known owner of the paying account had one.
+$GLOBALS['members'][3] = (object) ['id' => 3, 'first_name' => 'Bram', 'last_name' => 'Visser', 'initials' => 'B.'];
+$GLOBALS['iban_owners']['NL00TEST0000000001'] = [1];
+$GLOBALS['open_book'] = [1 => (object) ['id' => 653, 'member_id' => 1, 'amount_due' => 35.00]];
+$candidates = find_candidates_for_row('NL00TEST0000000001', 'A. Hoef', 'Naam: A. Hoef Omschrijving: Bram Visser IBAN: NL00TEST0000000001', ['Boek']);
+$ids = array_map(fn($c) => $c['member']->id, $candidates);
+check($ids === [1], 'A named member without an open order gives way to the account holder who has one');
+
+// The named member does have an open book: the memo still wins.
+$GLOBALS['open_book'][3] = (object) ['id' => 660, 'member_id' => 3, 'amount_due' => 35.00];
+$candidates = find_candidates_for_row('NL00TEST0000000001', 'A. Hoef', 'Naam: A. Hoef Omschrijving: Bram Visser IBAN: NL00TEST0000000001', ['Boek']);
+$ids = array_map(fn($c) => $c['member']->id, $candidates);
+check($ids === [3], 'A named member with an open order of that kind keeps the suggestion');
+
+// Neither has an order: keep the named member, as before.
+$GLOBALS['open_book'] = [];
+$candidates = find_candidates_for_row('NL00TEST0000000001', 'A. Hoef', 'Naam: A. Hoef Omschrijving: Bram Visser IBAN: NL00TEST0000000001', ['Boek']);
+$ids = array_map(fn($c) => $c['member']->id, $candidates);
+check($ids === [3], 'Without any open order the named member stays the suggestion');
+
 echo "All candidate-matching checks passed.\n";

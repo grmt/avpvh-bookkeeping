@@ -1566,13 +1566,20 @@ class AVBK_DB {
         return $inserted ? (int) $wpdb->insert_id : 0;
     }
 
-    /** The fee item ids behind short reference B<id>; [] when it doesn't exist or belongs to another member. */
+    /**
+     * The fee item ids behind short reference B<id>; [] when it doesn't exist
+     * or belongs to another member. A member number that no longer exists
+     * was merged away: the reference row followed the merge, so it counts.
+     */
     public static function payment_reference_fee_item_ids(int $reference_id, int $member_id): array {
         global $wpdb;
-        $key = (string) $wpdb->get_var($wpdb->prepare(
-            "SELECT fee_item_ids FROM {$wpdb->prefix}avb_payment_references WHERE id = %d AND member_id = %d", $reference_id, $member_id
+        $row = $wpdb->get_row($wpdb->prepare(
+            "SELECT member_id, fee_item_ids FROM {$wpdb->prefix}avb_payment_references WHERE id = %d", $reference_id
         ));
-        return $key === '' ? [] : array_values(array_filter(array_map('intval', explode('.', $key))));
+        if (!$row || ((int) $row->member_id !== $member_id && AVPVH_DB::get_member($member_id))) {
+            return [];
+        }
+        return array_values(array_filter(array_map('intval', explode('.', (string) $row->fee_item_ids))));
     }
 
     private static function install_dispute_history_schema(): bool {

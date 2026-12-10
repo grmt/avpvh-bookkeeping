@@ -304,9 +304,6 @@ class AVBK_Import {
         $order_types = array_values(array_intersect($type_hints, self::ORDER_ONE_OFF_TYPES));
         if ($order_types && !array_diff($type_hints, self::ORDER_ONE_OFF_TYPES)) {
             $name_candidates = AVBK_Matcher::find_candidates($counterparty_name, $description);
-            if ($name_candidates && ($name_candidates[0]['source'] ?? '') === 'beneficiary') {
-                return $name_candidates;
-            }
 
             $iban_members = [];
             if ($counterparty_iban !== '') {
@@ -321,6 +318,18 @@ class AVBK_Import {
             $iban_matches = $iban_members
                 ? AVBK_Matcher::find_payer_candidates($counterparty_name, $iban_members)
                 : [];
+
+            // A name read from the description wins, unless that person
+            // has no such open order while the account's own holder does:
+            // "Lustrumkleding: T-shirt en hoodie" once matched a stranger
+            // at 57% and hid the payer's own open order from the review.
+            if ($name_candidates && ($name_candidates[0]['source'] ?? '') === 'beneficiary') {
+                if (self::filter_candidates_with_open_order($name_candidates, $order_types)) {
+                    return $name_candidates;
+                }
+                return self::filter_candidates_with_open_order($iban_matches, $order_types) ?: $name_candidates;
+            }
+
             $with_order = self::filter_candidates_with_open_order($iban_matches, $order_types);
             if ($with_order) {
                 return $with_order;
