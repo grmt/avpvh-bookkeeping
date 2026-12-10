@@ -222,6 +222,7 @@ class AVBK_Audit implements AVBK_Component {
             'fee_item.created'       => 'Bijdrage aangemaakt',
             'fee_item.waived'        => 'Bijdrage kwijtgescholden',
             'fee_item.amount'        => 'Bedrag van bijdrage gewijzigd',
+            'fee_item.deleted'       => 'Bijdrage verwijderd',
             'allocation.added'       => 'Betaling gekoppeld',
             'allocation.cleared'     => 'Koppelingen van transactie gewist',
             'transaction.reverted'   => 'Transactie terug naar controle',

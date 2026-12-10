@@ -21,6 +21,8 @@ class AVBK_Fee_Generation implements AVBK_Component {
     public function register(): void {
         add_action(self::CRON_HOOK, [self::class, 'generate_contribution_fees']);
         add_action('avpvh_activity_participation_saved', [$this, 'on_activity_participation_saved'], 10, 3);
+        add_filter('avpvh_activity_participation_delete_blocked', [self::class, 'participation_delete_blocked'], 10, 2);
+        add_action('avpvh_activity_participation_deleted', [self::class, 'on_activity_participation_deleted'], 10, 3);
 
         // Profile edits: AVBK_Member_Fee_Status listens to avpvh-members'
         // avpvh_mbrs_member_changed and calls generate_contribution_fee_for_member().
@@ -241,10 +243,45 @@ class AVBK_Fee_Generation implements AVBK_Component {
         }
 
         $participation = AVPVH_DB::get_participation_by_id($participation_id);
-        if (!$participation || !$participation->nights) {
-            return; // nothing to charge until nights are known
+        if (!$participation) {
+            return;
+        }
+        if (!$participation->nights) {
+            // Nothing to charge until nights are known. A fee from before,
+            // when nights were set, no longer counts: remove it if unpaid;
+            // a paid one shows up among the stale fee items.
+            AVBK_DB::remove_unpaid_activity_fee_item($member_id, $activity_id, 'nights_zero');
+            return;
         }
         self::generate_camp_fee_item($member_id, $activity_id, (int) $participation->nights);
+    }
+
+    /**
+     * avpvh-members asks before deleting a participation: refuse while
+     * money was paid towards its fee item, which must be refunded or
+     * settled first.
+     *
+     * @param mixed $blocked false, or an earlier refusal (WP_Error).
+     * @return mixed
+     */
+    public static function participation_delete_blocked($blocked, object $participation) {
+        if ($blocked) {
+            return $blocked;
+        }
+        $item = AVBK_DB::get_activity_fee_item((int) $participation->member_id, (int) $participation->activity_id);
+        $paid = $item ? AVBK_DB::get_fee_item_paid((int) $item->id) : 0.0;
+        if ($paid <= 0.005) {
+            return false;
+        }
+        return new WP_Error(
+            'avbk_participation_paid',
+            sprintf('Er is al € %s betaald; betaal dat eerst terug of verreken het.', number_format($paid, 2, ',', '.'))
+        );
+    }
+
+    /** The participation is gone: its unpaid fee item goes too. */
+    public static function on_activity_participation_deleted(int $member_id, int $activity_id, int $participation_id): void {
+        AVBK_DB::remove_unpaid_activity_fee_item($member_id, $activity_id, 'participation_deleted');
     }
 
     /**
@@ -259,6 +296,9 @@ class AVBK_Fee_Generation implements AVBK_Component {
         $count = 0;
         foreach (AVPVH_DB::get_participation_for_activity($activity_id) as $participation) {
             if (!$participation->nights) {
+                if (AVBK_DB::remove_unpaid_activity_fee_item((int) $participation->member_id, $activity_id, 'nights_zero') === 'removed') {
+                    $count++;
+                }
                 continue;
             }
             if (self::generate_camp_fee_item((int) $participation->member_id, $activity_id, (int) $participation->nights)) {
@@ -330,6 +370,11 @@ class AVBK_Fee_Generation implements AVBK_Component {
                 $participation = AVPVH_DB::get_participation($member_id, $activity_id);
                 $nights = $participation ? (int) $participation->nights : 0;
                 $computed = ($nights && $activity) ? self::compute_activity_rate($member, $activity, $nights, $activity->start_date ?: current_time('Y-m-d')) : null;
+                if (!$nights && (float) $item->amount_due > 0.005) {
+                    // No nights (or no participation) left, yet the fee
+                    // stayed because it was paid: it should be nothing now.
+                    $computed = ['amount' => 0.0];
+                }
             }
 
             if ($computed && abs($computed['amount'] - (float) $item->amount_due) > 0.005) {
