@@ -1792,6 +1792,41 @@ class AVBK_DB {
         )) ?: null;
     }
 
+    /** The camp fee item of a participation, or for a flat-price event its event fee item. */
+    public static function get_activity_fee_item(int $member_id, int $activity_id): ?object {
+        global $wpdb;
+        return self::get_camp_fee_item($member_id, $activity_id) ?: ($wpdb->get_row($wpdb->prepare(
+            "SELECT * FROM {$wpdb->prefix}avb_fee_items WHERE member_id = %d AND type = 'event' AND activity_id = %d ORDER BY id LIMIT 1",
+            $member_id, $activity_id
+        )) ?: null);
+    }
+
+    /**
+     * Removes the activity fee item of a participation that no longer
+     * counts (deleted, or nights back to 0) when nothing was paid on it.
+     * A paid item stays: its money has to be refunded or settled first.
+     *
+     * @return string 'removed', 'paid' (left in place) or '' without a fee item.
+     */
+    public static function remove_unpaid_activity_fee_item(int $member_id, int $activity_id, string $reason): string {
+        global $wpdb;
+        $item = self::get_activity_fee_item($member_id, $activity_id);
+        if (!$item) {
+            return '';
+        }
+        if (self::get_fee_item_paid((int) $item->id) > 0.005) {
+            return 'paid';
+        }
+        $wpdb->delete("{$wpdb->prefix}avb_fee_items", ['id' => (int) $item->id]);
+        self::audit('fee_item.deleted', 'fee_item', (int) $item->id, [
+            'description' => (string) $item->description,
+            'amount_due'  => (float) $item->amount_due,
+            'activity_id' => $activity_id,
+            'reason'      => $reason,
+        ], $member_id);
+        return 'removed';
+    }
+
     /**
      * The concrete avm_activities row currently active for a given activity
      * *type* name (Kamp/Congres/Contributie/...) — "current" meaning most
