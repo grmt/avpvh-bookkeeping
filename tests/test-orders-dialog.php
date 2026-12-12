@@ -16,6 +16,7 @@ define('ABSPATH', __DIR__ . '/');
 function esc_html($s) { return htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8'); }
 function esc_attr($s) { return esc_html($s); }
 function esc_url($s) { return esc_html($s); }
+function wp_json_encode($value) { return json_encode($value); }
 function esc_js($s) { return addslashes((string) $s); }
 function esc_html__($s, $d = '') { return esc_html($s); }
 function esc_html_e($s, $d = '') { echo esc_html($s); }

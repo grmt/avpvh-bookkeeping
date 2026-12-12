@@ -669,25 +669,27 @@ function avbk_render_tshirt_matrix_row($design, $matrix, $row_qty, $row_eur): vo
 /** Ordered, paid and distributed T-shirt totals. */
 function avbk_render_tshirt_order_stats(array $stats): void {
     ['total_orders' => $stat_total_orders, 'confirmed_orders' => $stat_confirmed_orders, 'total_quantity' => $stat_total_shirts, 'total_amount' => $stat_total_amount, 'paid_amount' => $stat_paid_amount, 'open_amount' => $stat_open_amount, 'pending_dist' => $stat_pending_dist, 'collected_dist' => $stat_collected_dist, 'distributed_dist' => $stat_distributed_dist] = $stats;
-?><div style="display: flex; gap: 1rem; flex-wrap: wrap; margin: 1.5rem 0;">
+    $overview_filtered = (bool) avbk_orders_overview_filters();
+?><div class="avbk-order-stats<?php echo $overview_filtered ? ' is-filtered' : ''; ?>" data-order-stats="tshirt" data-overview-filtered="<?php echo $overview_filtered ? '1' : '0'; ?>">
+        <p class="avbk-order-stats-scope" data-order-stats-scope role="status"><?php echo $overview_filtered ? 'Gefilterde bestellingen — de blokken tellen alleen de selectie uit het overzicht mee.' : 'Alle bestellingen — de blokken tonen het totaal.'; ?></p>
+        <div style="display: flex; gap: 1rem; flex-wrap: wrap; margin: 1.5rem 0;">
             <div class="card" style="flex: 1 1 180px; margin: 0; padding: 1rem;">
                 <h3 style="margin: 0 0 .5rem; font-size: .9rem; color: #50575e; text-transform: uppercase;">Shirts besteld</h3>
-                <div style="font-size: 1.8rem; font-weight: bold; color: #1d2327;"><?php echo (int) $stat_total_shirts; ?></div>
-                <div style="font-size: .85rem; color: #646970;"><?php echo (int) $stat_confirmed_orders; ?> bevestigde bestellingen (van <?php echo (int) $stat_total_orders; ?>)</div>
+                <div style="font-size: 1.8rem; font-weight: bold; color: #1d2327;"><span data-order-stat="total_quantity"><?php echo (int) $stat_total_shirts; ?></span></div>
+                <div style="font-size: .85rem; color: #646970;"><span data-order-stat="confirmed_orders"><?php echo (int) $stat_confirmed_orders; ?></span> bevestigde bestellingen (van <span data-order-stat="total_orders"><?php echo (int) $stat_total_orders; ?></span>)</div>
             </div>
             <div class="card" style="flex: 1 1 180px; margin: 0; padding: 1rem;">
                 <h3 style="margin: 0 0 .5rem; font-size: .9rem; color: #50575e; text-transform: uppercase;">Totaalbedrag</h3>
-                <div style="font-size: 1.8rem; font-weight: bold; color: #1d2327;">&euro; <?php echo number_format($stat_total_amount, 2, ',', '.'); ?></div>
-                <div style="font-size: .85rem; color: #00a32a;">&euro; <?php echo number_format($stat_paid_amount, 2, ',', '.'); ?> betaald</div>
-                <?php if ($stat_open_amount > 0.005) : ?>
-                    <div style="font-size: .85rem; color: #d63638;">&euro; <?php echo number_format($stat_open_amount, 2, ',', '.'); ?> nog open</div>
-                <?php endif; ?>
+                <div style="font-size: 1.8rem; font-weight: bold; color: #1d2327;">&euro; <span data-order-stat="total_amount" data-order-format="money"><?php echo number_format($stat_total_amount, 2, ',', '.'); ?></span></div>
+                <div style="font-size: .85rem; color: #00a32a;">&euro; <span data-order-stat="paid_amount" data-order-format="money"><?php echo number_format($stat_paid_amount, 2, ',', '.'); ?></span> betaald</div>
+                <div data-order-open <?php echo $stat_open_amount > 0.005 ? '' : 'hidden'; ?> style="font-size: .85rem; color: #d63638;">&euro; <span data-order-stat="open_amount" data-order-format="money"><?php echo number_format($stat_open_amount, 2, ',', '.'); ?></span> nog open</div>
             </div>
             <div class="card" style="flex: 1 1 180px; margin: 0; padding: 1rem;">
                 <h3 style="margin: 0 0 .5rem; font-size: .9rem; color: #50575e; text-transform: uppercase;">Uitreiking shirts</h3>
-                <div style="font-size: 1.8rem; font-weight: bold; color: #dba617;"><?php echo (int) $stat_pending_dist; ?> open</div>
-                <div style="font-size: .85rem; color: #646970;"><?php echo (int) $stat_collected_dist; ?> afgehaald &bull; <?php echo (int) $stat_distributed_dist; ?> uitgereikt</div>
+                <div style="font-size: 1.8rem; font-weight: bold; color: #dba617;"><span data-order-stat="pending_dist"><?php echo (int) $stat_pending_dist; ?></span> open</div>
+                <div style="font-size: .85rem; color: #646970;"><span data-order-stat="collected_dist"><?php echo (int) $stat_collected_dist; ?></span> afgehaald &bull; <span data-order-stat="distributed_dist"><?php echo (int) $stat_distributed_dist; ?></span> uitgereikt</div>
             </div>
+        </div>
         </div>
 <?php
 }
@@ -717,7 +719,7 @@ function avbk_render_tshirt_orders_table($orders): void {
             <span class="avpvh-col-toggle-panel" hidden></span>
         </div>
         <div class="avpvh-table-wrap">
-        <table data-storage-key="avbk_orders_tshirt_hidden_cols" class="widefat striped avpvh-sortable-table">
+        <table data-order-table="tshirt" data-storage-key="avbk_orders_tshirt_hidden_cols" class="widefat striped avpvh-sortable-table">
             <thead>
                 <tr>
                     <th scope="col" data-col="id" data-type="number">ID</th>
@@ -1016,30 +1018,32 @@ function avbk_render_book_add_order_form($page_url, $all_members): void {
 /** Ordered, paid and distributed book totals. */
 function avbk_render_book_order_stats(array $stats): void {
     ['total_orders' => $stat_total_orders, 'confirmed_orders' => $stat_confirmed_orders, 'total_quantity' => $stat_total_books, 'total_amount' => $stat_total_amount, 'paid_amount' => $stat_paid_amount, 'open_amount' => $stat_open_amount, 'pending_dist' => $stat_pending_dist, 'collected_dist' => $stat_collected_dist, 'distributed_dist' => $stat_distributed_dist, 'attend_pres' => $stat_attend_pres, 'keep_updated' => $stat_keep_updated] = $stats;
-?><div style="display: flex; gap: 1rem; flex-wrap: wrap; margin: 1.5rem 0;">
+    $overview_filtered = (bool) avbk_orders_overview_filters();
+?><div class="avbk-order-stats<?php echo $overview_filtered ? ' is-filtered' : ''; ?>" data-order-stats="book" data-overview-filtered="<?php echo $overview_filtered ? '1' : '0'; ?>">
+        <p class="avbk-order-stats-scope" data-order-stats-scope role="status"><?php echo $overview_filtered ? 'Gefilterde bestellingen — de blokken tellen alleen de selectie uit het overzicht mee.' : 'Alle bestellingen — de blokken tonen het totaal.'; ?></p>
+        <div style="display: flex; gap: 1rem; flex-wrap: wrap; margin: 1.5rem 0;">
             <div class="card" style="flex: 1 1 180px; margin: 0; padding: 1rem;">
                 <h3 style="margin: 0 0 .5rem; font-size: .9rem; color: #50575e; text-transform: uppercase;">Exemplaren besteld</h3>
-                <div style="font-size: 1.8rem; font-weight: bold; color: #1d2327;"><?php echo (int) $stat_total_books; ?></div>
-                <div style="font-size: .85rem; color: #646970;"><?php echo (int) $stat_confirmed_orders; ?> bevestigde bestellingen (van <?php echo (int) $stat_total_orders; ?>)</div>
+                <div style="font-size: 1.8rem; font-weight: bold; color: #1d2327;"><span data-order-stat="total_quantity"><?php echo (int) $stat_total_books; ?></span></div>
+                <div style="font-size: .85rem; color: #646970;"><span data-order-stat="confirmed_orders"><?php echo (int) $stat_confirmed_orders; ?></span> bevestigde bestellingen (van <span data-order-stat="total_orders"><?php echo (int) $stat_total_orders; ?></span>)</div>
             </div>
             <div class="card" style="flex: 1 1 180px; margin: 0; padding: 1rem;">
                 <h3 style="margin: 0 0 .5rem; font-size: .9rem; color: #50575e; text-transform: uppercase;">Totaalbedrag</h3>
-                <div style="font-size: 1.8rem; font-weight: bold; color: #1d2327;">&euro; <?php echo number_format($stat_total_amount, 2, ',', '.'); ?></div>
-                <div style="font-size: .85rem; color: #00a32a;">&euro; <?php echo number_format($stat_paid_amount, 2, ',', '.'); ?> betaald</div>
-                <?php if ($stat_open_amount > 0.005) : ?>
-                    <div style="font-size: .85rem; color: #d63638;">&euro; <?php echo number_format($stat_open_amount, 2, ',', '.'); ?> nog open</div>
-                <?php endif; ?>
+                <div style="font-size: 1.8rem; font-weight: bold; color: #1d2327;">&euro; <span data-order-stat="total_amount" data-order-format="money"><?php echo number_format($stat_total_amount, 2, ',', '.'); ?></span></div>
+                <div style="font-size: .85rem; color: #00a32a;">&euro; <span data-order-stat="paid_amount" data-order-format="money"><?php echo number_format($stat_paid_amount, 2, ',', '.'); ?></span> betaald</div>
+                <div data-order-open <?php echo $stat_open_amount > 0.005 ? '' : 'hidden'; ?> style="font-size: .85rem; color: #d63638;">&euro; <span data-order-stat="open_amount" data-order-format="money"><?php echo number_format($stat_open_amount, 2, ',', '.'); ?></span> nog open</div>
             </div>
             <div class="card" style="flex: 1 1 180px; margin: 0; padding: 1rem;">
                 <h3 style="margin: 0 0 .5rem; font-size: .9rem; color: #50575e; text-transform: uppercase;">Uitreiking boeken</h3>
-                <div style="font-size: 1.8rem; font-weight: bold; color: #dba617;"><?php echo (int) $stat_pending_dist; ?> open</div>
-                <div style="font-size: .85rem; color: #646970;"><?php echo (int) $stat_collected_dist; ?> afgehaald &bull; <?php echo (int) $stat_distributed_dist; ?> uitgereikt</div>
+                <div style="font-size: 1.8rem; font-weight: bold; color: #dba617;"><span data-order-stat="pending_dist"><?php echo (int) $stat_pending_dist; ?></span> open</div>
+                <div style="font-size: .85rem; color: #646970;"><span data-order-stat="collected_dist"><?php echo (int) $stat_collected_dist; ?></span> afgehaald &bull; <span data-order-stat="distributed_dist"><?php echo (int) $stat_distributed_dist; ?></span> uitgereikt</div>
             </div>
             <div class="card" style="flex: 1 1 180px; margin: 0; padding: 1rem;">
                 <h3 style="margin: 0 0 .5rem; font-size: .9rem; color: #50575e; text-transform: uppercase;">Presentatie begin 2027</h3>
-                <div style="font-size: 1.8rem; font-weight: bold; color: #2271b1;"><?php echo (int) $stat_attend_pres; ?> aanwezig</div>
-                <div style="font-size: .85rem; color: #646970;"><?php echo (int) $stat_keep_updated; ?> wil op de hoogte blijven</div>
+                <div style="font-size: 1.8rem; font-weight: bold; color: #2271b1;"><span data-order-stat="attend_pres"><?php echo (int) $stat_attend_pres; ?></span> aanwezig</div>
+                <div style="font-size: .85rem; color: #646970;"><span data-order-stat="keep_updated"><?php echo (int) $stat_keep_updated; ?></span> wil op de hoogte blijven</div>
             </div>
+        </div>
         </div>
 <?php
 }
@@ -1069,7 +1073,7 @@ function avbk_render_book_orders_table($orders): void {
             <span class="avpvh-col-toggle-panel" hidden></span>
         </div>
         <div class="avpvh-table-wrap">
-        <table data-storage-key="avbk_orders_book_hidden_cols" class="widefat striped avpvh-sortable-table">
+        <table data-order-table="book" data-storage-key="avbk_orders_book_hidden_cols" class="widefat striped avpvh-sortable-table">
             <thead>
                 <tr>
                     <th scope="col" data-col="id" data-type="number">ID</th>
@@ -1324,7 +1328,7 @@ function avbk_render_book_settings_table(): void {
 /** One row of the T-shirt or book order table. */
 function avbk_render_order_row(object $order, string $order_type): void {
     ['full_name' => $full_name, 'is_paid' => $is_paid, 'member_profile_url' => $member_profile_url, 'email_suggestion' => $email_suggestion, 'has_email_issue' => $has_email_issue] = avbk_order_row_values($order);
-?><tr id="order-<?php echo (int) $order->id; ?>">
+?><tr id="order-<?php echo (int) $order->id; ?>" data-order-values="<?php echo esc_attr(wp_json_encode(avbk_order_stats([$order]))); ?>">
                             <td>#<?php echo (int) $order->id; ?></td>
                             <td data-sort-value="<?php echo esc_attr(wp_date('Y-m-d', strtotime($order->created_at))); ?>"><?php echo esc_html(wp_date('d-m-Y', strtotime($order->created_at))); ?></td>
                             <td>
