@@ -25,6 +25,7 @@
 }
 
 .avbk-order-stats-scope {
+    display: block;
     margin: 1rem 0 -.5rem;
     color: #50575e;
 }

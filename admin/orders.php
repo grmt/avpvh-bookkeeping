@@ -671,7 +671,7 @@ function avbk_render_tshirt_order_stats(array $stats): void {
     ['total_orders' => $stat_total_orders, 'confirmed_orders' => $stat_confirmed_orders, 'total_quantity' => $stat_total_shirts, 'total_amount' => $stat_total_amount, 'paid_amount' => $stat_paid_amount, 'open_amount' => $stat_open_amount, 'pending_dist' => $stat_pending_dist, 'collected_dist' => $stat_collected_dist, 'distributed_dist' => $stat_distributed_dist] = $stats;
     $overview_filtered = (bool) avbk_orders_overview_filters();
 ?><div class="avbk-order-stats<?php echo $overview_filtered ? ' is-filtered' : ''; ?>" data-order-stats="tshirt" data-overview-filtered="<?php echo $overview_filtered ? '1' : '0'; ?>">
-        <p class="avbk-order-stats-scope" data-order-stats-scope role="status"><?php echo $overview_filtered ? 'Gefilterde bestellingen — de blokken tellen alleen de selectie uit het overzicht mee.' : 'Alle bestellingen — de blokken tonen het totaal.'; ?></p>
+        <output class="avbk-order-stats-scope" data-order-stats-scope><?php echo $overview_filtered ? 'Gefilterde bestellingen — de blokken tellen alleen de selectie uit het overzicht mee.' : 'Alle bestellingen — de blokken tonen het totaal.'; ?></output>
         <div style="display: flex; gap: 1rem; flex-wrap: wrap; margin: 1.5rem 0;">
             <div class="card" style="flex: 1 1 180px; margin: 0; padding: 1rem;">
                 <h3 style="margin: 0 0 .5rem; font-size: .9rem; color: #50575e; text-transform: uppercase;">Shirts besteld</h3>
@@ -1020,7 +1020,7 @@ function avbk_render_book_order_stats(array $stats): void {
     ['total_orders' => $stat_total_orders, 'confirmed_orders' => $stat_confirmed_orders, 'total_quantity' => $stat_total_books, 'total_amount' => $stat_total_amount, 'paid_amount' => $stat_paid_amount, 'open_amount' => $stat_open_amount, 'pending_dist' => $stat_pending_dist, 'collected_dist' => $stat_collected_dist, 'distributed_dist' => $stat_distributed_dist, 'attend_pres' => $stat_attend_pres, 'keep_updated' => $stat_keep_updated] = $stats;
     $overview_filtered = (bool) avbk_orders_overview_filters();
 ?><div class="avbk-order-stats<?php echo $overview_filtered ? ' is-filtered' : ''; ?>" data-order-stats="book" data-overview-filtered="<?php echo $overview_filtered ? '1' : '0'; ?>">
-        <p class="avbk-order-stats-scope" data-order-stats-scope role="status"><?php echo $overview_filtered ? 'Gefilterde bestellingen — de blokken tellen alleen de selectie uit het overzicht mee.' : 'Alle bestellingen — de blokken tonen het totaal.'; ?></p>
+        <output class="avbk-order-stats-scope" data-order-stats-scope><?php echo $overview_filtered ? 'Gefilterde bestellingen — de blokken tellen alleen de selectie uit het overzicht mee.' : 'Alle bestellingen — de blokken tonen het totaal.'; ?></output>
         <div style="display: flex; gap: 1rem; flex-wrap: wrap; margin: 1.5rem 0;">
             <div class="card" style="flex: 1 1 180px; margin: 0; padding: 1rem;">
                 <h3 style="margin: 0 0 .5rem; font-size: .9rem; color: #50575e; text-transform: uppercase;">Exemplaren besteld</h3>

@@ -31,8 +31,8 @@ describe.each(['book', 'tshirt'])('%s order summary', (kind) => {
         expect(value('collected_dist', kind)).toBe('0');
         expect(value('distributed_dist', kind)).toBe('0');
         expect(summary(kind).classList.contains('is-filtered')).toBe(true);
-        expect(summary(kind).querySelector('[role="status"]').textContent).toContain('3 zichtbaar');
-        expect(summary(kind).querySelector('[role="status"]').textContent).toContain('alleen deze selectie');
+        expect(summary(kind).querySelector('output[data-order-stats-scope]').textContent).toContain('3 zichtbaar');
+        expect(summary(kind).querySelector('output[data-order-stats-scope]').textContent).toContain('alleen deze selectie');
     });
 
     it('shows zeros for an empty selection and restores totals after clearing the filter', () => {
@@ -46,7 +46,7 @@ describe.each(['book', 'tshirt'])('%s order summary', (kind) => {
         expect(value('total_amount', kind)).toBe('140,00');
         expect(summary(kind).querySelector('[data-order-open]').hidden).toBe(false);
         expect(summary(kind).classList.contains('is-filtered')).toBe(false);
-        expect(summary(kind).querySelector('[role="status"]').textContent).toContain('Alle bestellingen');
+        expect(summary(kind).querySelector('output[data-order-stats-scope]').textContent).toContain('Alle bestellingen');
     });
 
     it('keeps the filtered marker for an overview restriction even when all loaded rows match', () => {
