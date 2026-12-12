@@ -6899,6 +6899,12 @@ class AVBK_DB {
             }
         }
 
+        // Overview links carry exactly the fee items that made up that row's amount.
+        if (isset($args['fee_item_ids'])) {
+            $fee_item_ids = array_map('intval', (array) $args['fee_item_ids']);
+            $results = array_values(array_filter($results, static fn($row) => in_array((int) $row->fee_item_id, $fee_item_ids, true)));
+        }
+
         // Post-filter by payment status if requested
         if (!empty($args['payment_status'])) {
             $results = array_values(array_filter($results, function ($row) use ($args) {

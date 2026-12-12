@@ -23,7 +23,7 @@ $shown_book_years = [$current_book_year, $previous_book_year];
 // openstaande saldo van dat jaar na 1 januari stilletjes uit beeld.
 $show_previous_year_blocks = $previous_book_year > $closed_through_year;
 ['names' => $activity_names, 'years' => $activity_years, 'links' => $activity_links] = avbk_overview_activities();
-['by_year' => $open_by_year, 'by_year_activity' => $open_by_year_activity, 'members_by_year' => $members_with_balance_by_year]
+['by_year' => $open_by_year, 'by_year_activity' => $open_by_year_activity, 'members_by_year' => $members_with_balance_by_year, 'other_items_by_year' => $other_items_by_year]
     = avbk_overview_open_balances($members, $shown_book_years, $activity_names, $activity_years);
 // Contribution and camp fee items both need an age bracket. A birth *year*
 // alone (no exact date) still gets a real, if approximate, age — only a
@@ -88,7 +88,7 @@ $pending_reimbursements = AVBK_DB::get_pending_reimbursements_summary();
     <?php foreach ($shown_book_years as $book_year) : ?>
         <h3><?php echo esc_html($book_year); ?></h3>
         <?php avbk_render_overview_year_coverage($transaction_date_ranges[$book_year] ?? null, (int) $book_year); ?>
-        <?php avbk_render_overview_year_table($open_by_year_activity, $book_year, $activity_links, $open_by_year); ?>
+        <?php avbk_render_overview_year_table($open_by_year_activity, $book_year, $activity_links, $open_by_year, $other_items_by_year[$book_year]); ?>
     <?php endforeach; ?>
 
     <?php if ($review_queue) : ?>
@@ -154,19 +154,73 @@ function avbk_render_overview_year_coverage(?object $transaction_range, int $boo
 }
 
 /** Open amounts of one book year per activity. */
-function avbk_render_overview_year_table($open_by_year_activity, $book_year, $activity_links, $open_by_year): void {
+function avbk_render_overview_year_table($open_by_year_activity, $book_year, $activity_links, $open_by_year, array $other_items = []): void {
+    foreach (avbk_overview_order_labels() as $category => $label) {
+        $ids = [];
+        foreach ($other_items as $row) {
+            if (avbk_overview_order_category($row['item']) === $category) {
+                $ids[] = (int) $row['item']->id;
+            }
+        }
+        if ($ids) {
+            $activity_links[$label] = add_query_arg([
+                'page' => 'avbk-orders', 'tab' => $category, 'f_betaling' => 'Open',
+                'fee_item_ids' => implode(',', $ids),
+            ], admin_url('admin.php'));
+        }
+    }
+    $other_items = array_values(array_filter($other_items, static fn($row) => avbk_overview_order_category($row['item']) === ''));
 ?><table class="wp-list-table widefat striped" style="max-width:760px;margin-bottom:1rem">
             <thead><tr><th scope="col">Activiteit</th><th scope="col" style="width:12em">Openstaand</th></tr></thead>
             <tbody>
             <?php if (!$open_by_year_activity[$book_year]) : ?>
                 <tr><td colspan="2">Niets openstaand.</td></tr>
             <?php else : foreach ($open_by_year_activity[$book_year] as $label => $amount) : ?>
-                <tr><td><?php if (isset($activity_links[$label])) : ?><a href="<?php echo esc_url($activity_links[$label]); ?>"><?php echo esc_html($label); ?></a><?php else : echo esc_html($label); endif; ?></td><td>&euro; <?php echo esc_html(number_format((float) $amount, 2, ',', '.')); ?></td></tr>
+                <tr><td><?php if (isset($activity_links[$label])) : ?><a href="<?php echo esc_url($activity_links[$label]); ?>"><?php echo esc_html($label); ?></a><?php elseif ($other_items) : ?>
+                    <?php avbk_render_overview_other_items($label, $other_items); ?>
+                <?php else : echo esc_html($label); endif; ?></td><td>&euro; <?php echo esc_html(number_format((float) $amount, 2, ',', '.')); ?></td></tr>
             <?php endforeach; endif; ?>
             </tbody>
             <tfoot><tr><th scope="row">Totaal <?php echo esc_html($book_year); ?></th><td>&euro; <?php echo esc_html(number_format($open_by_year[$book_year], 2, ',', '.')); ?></td></tr></tfoot>
         </table>
 <?php
+}
+
+/** Book and clothing orders get their own rows and link to Bestellingen. */
+function avbk_overview_order_labels(): array {
+    return ['book' => 'Bestellingen — boeken', 'tshirt' => 'Bestellingen — lustrumkleding'];
+}
+
+/** Only positive, unpaid order items belong in the unpaid orders filter. */
+function avbk_overview_order_category(object $item): string {
+    $category = (string) ($item->category ?? '');
+    return $item->type === 'other' && (float) $item->remaining > 0.005 && isset(avbk_overview_order_labels()[$category]) ? $category : '';
+}
+
+/** The individual open items behind the row without an activity link. */
+function avbk_render_overview_other_items(string $label, array $rows): void {
+    ?>
+    <details>
+        <summary style="cursor:pointer;color:#2271b1"><?php echo esc_html($label . ' (' . count($rows) . ' posten)'); ?></summary>
+        <p>Openstaande posten zonder koppeling aan een bestaande activiteit. Klik op een lid om de rekening te bekijken.</p>
+        <table class="widefat striped">
+            <thead><tr><th scope="col">Lid</th><th scope="col">Omschrijving</th><th scope="col">Openstaand</th></tr></thead>
+            <tbody>
+            <?php foreach ($rows as $row) :
+                $member = $row['member'];
+                $item = $row['item'];
+                $url = add_query_arg(['page' => 'avbk-members', 'member_id' => (int) $member->id, 'per_year' => '1', 'show_all_years' => '1'], admin_url('admin.php'));
+                ?>
+                <tr>
+                    <td><a href="<?php echo esc_url($url); ?>"><?php echo esc_html(avpvh_format_name($member, 'list')); ?></a></td>
+                    <td><?php echo esc_html($item->description); ?></td>
+                    <td>&euro; <?php echo esc_html(number_format((float) $item->remaining, 2, ',', '.')); ?></td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    </details>
+    <?php
 }
 
 /** Warning about members without a birth date. */
@@ -356,12 +410,12 @@ function avbk_overview_item_book_year(object $item, array $activity_years): int 
 
 /**
  * A member's open fee items in the shown book years, as [book year, activity
- * label, remaining amount].
+ * label, remaining amount, fee item].
  *
  * @param int[]              $shown_book_years
  * @param array<int, string> $activity_names
  * @param array<int, int>    $activity_years
- * @return array<int, array{0: int, 1: string, 2: float}>
+ * @return array<int, array{0: int, 1: string, 2: float, 3: object}>
  */
 function avbk_overview_open_items(int $member_id, array $shown_book_years, array $activity_names, array $activity_years): array {
     $open = [];
@@ -376,8 +430,8 @@ function avbk_overview_open_items(int $member_id, array $shown_book_years, array
         $activity_id = (int) ($item->activity_id ?? 0);
         $label = $activity_id && isset($activity_names[$activity_id])
             ? $activity_names[$activity_id]
-            : 'Overige / niet aan activiteit gekoppeld';
-        $open[] = [$book_year, $label, (float) $item->remaining];
+            : (avbk_overview_order_labels()[avbk_overview_order_category($item)] ?? 'Overige / niet aan activiteit gekoppeld');
+        $open[] = [$book_year, $label, (float) $item->remaining, $item];
     }
     return $open;
 }
@@ -390,18 +444,22 @@ function avbk_overview_open_items(int $member_id, array $shown_book_years, array
  * @param int[]                 $shown_book_years
  * @param array<int, string>    $activity_names
  * @param array<int, int>       $activity_years
- * @return array{by_year: array<int, float>, by_year_activity: array<int, array<string, float>>, members_by_year: array<int, int>}
+ * @return array{by_year: array<int, float>, by_year_activity: array<int, array<string, float>>, members_by_year: array<int, int>, other_items_by_year: array<int, array<int, array{member: object, item: object}>>}
  */
 function avbk_overview_open_balances(array $members, array $shown_book_years, array $activity_names, array $activity_years): array {
     $open_by_year = array_fill_keys($shown_book_years, 0.0);
     $open_by_year_activity = array_fill_keys($shown_book_years, []);
     $members_with_balance_by_year = array_fill_keys($shown_book_years, 0);
+    $other_items_by_year = array_fill_keys($shown_book_years, []);
     foreach ($members as $m) {
         $member_open_by_year = array_fill_keys($shown_book_years, 0.0);
-        foreach (avbk_overview_open_items((int) $m->id, $shown_book_years, $activity_names, $activity_years) as [$book_year, $label, $remaining]) {
+        foreach (avbk_overview_open_items((int) $m->id, $shown_book_years, $activity_names, $activity_years) as [$book_year, $label, $remaining, $item]) {
             $open_by_year[$book_year] += $remaining;
             $open_by_year_activity[$book_year][$label] = ($open_by_year_activity[$book_year][$label] ?? 0.0) + $remaining;
             $member_open_by_year[$book_year] += $remaining;
+            if (!isset($activity_names[(int) ($item->activity_id ?? 0)])) {
+                $other_items_by_year[$book_year][] = ['member' => $m, 'item' => $item];
+            }
         }
         foreach ($shown_book_years as $year) {
             if ($member_open_by_year[$year] > 0.005) {
@@ -413,5 +471,5 @@ function avbk_overview_open_balances(array $members, array $shown_book_years, ar
         uasort($activity_amounts, static fn($a, $b) => abs($b) <=> abs($a));
     }
     unset($activity_amounts);
-    return ['by_year' => $open_by_year, 'by_year_activity' => $open_by_year_activity, 'members_by_year' => $members_with_balance_by_year];
+    return ['by_year' => $open_by_year, 'by_year_activity' => $open_by_year_activity, 'members_by_year' => $members_with_balance_by_year, 'other_items_by_year' => $other_items_by_year];
 }

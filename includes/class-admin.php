@@ -3346,6 +3346,10 @@ class AVBK_Admin implements AVBK_Component {
             'payment_status'      => sanitize_key(wp_unslash($_GET['payment_status'] ?? 'all')),
             'search'              => sanitize_text_field(wp_unslash($_GET['s'] ?? '')),
         ];
+        if (isset($_GET['fee_item_ids'])) {
+            $filters['fee_item_ids'] = wp_parse_id_list(wp_unslash($_GET['fee_item_ids']));
+            $filters['payment_status'] = 'open';
+        }
         // phpcs:enable WordPress.Security.NonceVerification.Recommended
         return ['order_type' => $order_type] + array_filter($filters, static fn($value) => $value !== '' && $value !== 'all');
     }
