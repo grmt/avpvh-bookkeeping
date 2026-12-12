@@ -330,7 +330,7 @@ class AVBK_Fee_Generation implements AVBK_Component {
     }
 
     /**
-     * Open contribution/camp fee items whose stored amount no longer
+     * Open contribution/camp fee items in unclosed book years whose stored amount no longer
      * matches what today's inputs (current nights on file, current birth
      * date/year, current rate table) would produce — the general form of
      * a bug once fixed by hand for one member (birth date added after her
@@ -346,8 +346,14 @@ class AVBK_Fee_Generation implements AVBK_Component {
         $stale = [];
         $members = [];
         $camps = [];
+        $closed_through_year = (int) get_option('avbk_closed_through_year', 0);
 
         foreach (AVBK_DB::get_open_contribution_and_camp_fee_items() as $item) {
+            // An open fee item can still belong to closed books. Historical
+            // amounts are no longer candidates for recalculation.
+            if ($closed_through_year && AVBK_DB::fee_item_book_year($item) <= $closed_through_year) {
+                continue;
+            }
             $member_id = (int) $item->member_id;
             if (!array_key_exists($member_id, $members)) {
                 $members[$member_id] = AVPVH_DB::get_member($member_id);
