@@ -10,6 +10,7 @@ $GLOBALS['hooks'] = [];
 function add_action($hook, $callback, $priority = 10, $args = 1) { $GLOBALS['hooks'][$hook] = $callback; }
 function add_filter($hook, $callback, $priority = 10, $args = 1) { $GLOBALS['hooks'][$hook] = $callback; }
 function current_time($format) { return $format === 'Y' ? '2026' : '2026-12-10'; }
+function get_option($name, $default = false) { return $default; }
 final class WP_Error {
     public function __construct(public string $code = '', public string $message = '') {}
     public function get_error_message(): string { return $this->message; }
