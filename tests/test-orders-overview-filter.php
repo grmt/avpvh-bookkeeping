@@ -7,24 +7,59 @@ function absint($value) { return abs((int) $value); }
 function sanitize_key($value) { return preg_replace('/[^a-z0-9_-]/', '', strtolower($value)); }
 function sanitize_text_field($value) { return trim($value); }
 function esc_url($value) { return htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); }
+function esc_html($value) { return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); }
+function esc_attr($value) { return esc_html($value); }
 function admin_url($path) { return 'https://example.test/wp-admin/' . $path; }
-function add_query_arg($args, $url) { return $url . '?' . http_build_query($args); }
+function home_url($path) { return 'https://example.test' . $path; }
+function add_query_arg($args, $url = '', $base_url = '') {
+    if (!is_array($args)) {
+        $args = [$args => $url];
+        $url = $base_url;
+    }
+    return $url . (str_contains($url, '?') ? '&' : '?') . http_build_query($args);
+}
+function wp_nonce_url($url, $action) { return $url . '&_wpnonce=' . $action; }
+function wp_nonce_field($action) { echo '<input type="hidden" name="_wpnonce" value="' . esc_attr($action) . '">'; }
+function get_option($key, $default = false) { return $default; }
+function wp_date($format, $timestamp) { return gmdate($format, $timestamp); }
+function selected($value, $expected) { echo $value === $expected ? ' selected' : ''; }
 require dirname(__DIR__) . '/includes/interface-component.php';
 require dirname(__DIR__) . '/includes/class-db.php';
 require dirname(__DIR__) . '/includes/class-admin.php';
+require dirname(__DIR__) . '/includes/class-tshirt-order.php';
+require dirname(__DIR__) . '/includes/class-book-order.php';
 require dirname(__DIR__) . '/admin/orders.php';
 
 final class Test_Order_Overview_DB {
     public string $prefix = 'wp_';
     public array $orders = [];
-    public function prepare($sql, ...$args) { return $sql; }
+    public function prepare($sql, ...$args) {
+        foreach ($args as $arg) {
+            $sql = preg_replace('/%s/', "'" . $arg . "'", $sql, 1);
+        }
+        return $sql;
+    }
+    public function get_var($sql) { return 0; }
     public function get_results($sql) {
-        return str_contains($sql, 'FROM wp_avb_orders o') ? array_map(fn($row) => clone $row, $this->orders) : [];
+        if (!str_contains($sql, 'FROM wp_avb_orders o')) {
+            return [];
+        }
+        $orders = $this->orders;
+        if (preg_match("/o.order_type = '(book|tshirt)'/", $sql, $match)) {
+            $orders = array_filter($orders, fn($row) => $row->order_type === $match[1]);
+        }
+        return array_values(array_map(fn($row) => clone $row, $orders));
     }
 }
 $wpdb = new Test_Order_Overview_DB();
 foreach ([[1, 10, 35, 0, 'open'], [2, 11, 35, 10, 'open'], [3, 12, 35, 35, 'open'], [4, 13, 35, 0, 'waived'], [5, 14, 16, 0, 'open']] as [$id, $fee_item_id, $total_amount, $fee_paid, $fee_status]) {
-    $wpdb->orders[] = (object) (compact('id', 'fee_item_id', 'total_amount', 'fee_paid', 'fee_status') + ['email_error' => '']);
+    $wpdb->orders[] = (object) (compact('id', 'fee_item_id', 'total_amount', 'fee_paid', 'fee_status') + [
+        'order_type' => 'book', 'created_at' => '2026-12-01 10:00:00',
+        'first_name' => 'Anna', 'suffix' => '', 'last_name' => 'Voorbeeld',
+        'email' => 'anna@example.test', 'phone' => '', 'street' => '', 'house_number' => '',
+        'postal_code' => '', 'city' => '', 'country' => '', 'member_id' => null,
+        'status' => 'confirmed', 'distribution_status' => 'pending', 'notes' => '', 'email_error' => '',
+    ]);
 }
 $failures = 0;
 function check(bool $ok, string $label): void {
@@ -51,4 +86,47 @@ $notice = ob_get_clean();
 check(str_contains($notice, 'nog te betalen posten uit het overzicht') && str_contains($notice, 'tab=book') && !str_contains($notice, 'fee_item_ids'), 'The restriction is visible with a link to clear it');
 $export_filters = new ReflectionMethod(AVBK_Admin::class, 'order_export_filters');
 check($export_filters->invoke(null, 'book') === ['order_type' => 'book', 'payment_status' => 'open', 'fee_item_ids' => [14]], 'CSV export uses the same item and payment filters as the page');
+
+foreach (['book', 'tshirt'] as $tab) {
+    foreach ($wpdb->orders as $order) {
+        $order->order_type = $tab;
+    }
+    // A selected fee item from the other tab must not leak into this table.
+    $other_order = clone $wpdb->orders[0];
+    $other_order->id = 6;
+    $other_order->order_type = $tab === 'book' ? 'tshirt' : 'book';
+    $wpdb->orders[] = $other_order;
+
+    foreach ([null, '10,11,12,13,10', ''] as $selection) {
+        $_GET = ['page' => 'avbk-orders', 'tab' => $tab];
+        if ($selection !== null) {
+            $_GET['fee_item_ids'] = $selection;
+        }
+        ob_start();
+        if ($tab === 'book') {
+            avbk_render_orders_book_tab(admin_url('admin.php?page=avbk-orders'), []);
+        } else {
+            avbk_render_orders_tshirt_tab(admin_url('admin.php?page=avbk-orders'), []);
+        }
+        $html = ob_get_clean();
+        $scenario = $tab . ' / ' . ($selection === null ? 'unfiltered' : ($selection === '' ? 'empty selection' : 'overview selection'));
+        preg_match_all('/<tr id="order-(\d+)">/', $html, $rows);
+        $expected_ids = $selection === null ? [1, 2, 3, 4, 5] : ($selection === '' ? [] : [1, 2]);
+        check(array_map('intval', $rows[1]) === $expected_ids, "$scenario: the rendered table contains exactly the expected orders");
+        check(str_contains($html, 'nog te betalen posten uit het overzicht') === ($selection !== null), "$scenario: the restriction notice is shown only when active");
+        if ($selection !== null) {
+            preg_match('/href="([^"]+)">Alle bestellingen tonen<\/a>/', $html, $clear_link);
+            parse_str(parse_url(html_entity_decode($clear_link[1], ENT_QUOTES, 'UTF-8'), PHP_URL_QUERY), $clear_args);
+            check($clear_args === ['page' => 'avbk-orders', 'tab' => $tab], "$scenario: clearing the filter keeps the current tab");
+        }
+        if ($selection !== null && $selection !== '') {
+            check(str_contains($html, '&euro; 60,00 nog open'), "$scenario: summary cards show the selected outstanding amount");
+        }
+        preg_match('/href="([^"]+)"[^>]*>[^<]*Exporteer (?:naar CSV|bestellingen \(CSV\))<\/a>/', $html, $export_link);
+        parse_str(parse_url(html_entity_decode($export_link[1], ENT_QUOTES, 'UTF-8'), PHP_URL_QUERY), $export_args);
+        $expected_export_args = $_GET + ['action' => 'avbk_export_' . $tab . '_orders', '_wpnonce' => 'avbk_export_' . $tab . '_orders'];
+        check($export_args === $expected_export_args, "$scenario: the order CSV link preserves the active selection");
+    }
+    array_pop($wpdb->orders);
+}
 exit($failures ? 1 : 0);
