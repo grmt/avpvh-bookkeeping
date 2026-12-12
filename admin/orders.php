@@ -443,9 +443,8 @@ function avbk_render_orders_script(): void {
 /** The T-shirt tab: add form, purchase matrix, stats and the order table. */
 function avbk_render_orders_tshirt_tab($page_url, $all_members): void {
 ?><?php
-        // Filtering/sorting now happens client-side in the table itself
-        // (avpvh-sortable-table, see avpvh-members/assets/sortable-table.js) — always load the full set.
-        $all_orders = AVBK_DB::get_orders(['order_type' => 'tshirt']);
+        // Column filters run in the browser; overview links also restrict the underlying fee items.
+        $all_orders = AVBK_DB::get_orders(['order_type' => 'tshirt'] + avbk_orders_overview_filters());
         $orders = $all_orders;
         $matrix = AVBK_DB::get_order_matrix('tshirt');
 
@@ -454,6 +453,8 @@ function avbk_render_orders_tshirt_tab($page_url, $all_members): void {
         $export_orders_url = wp_nonce_url(add_query_arg(array_merge($_GET, ['action' => 'avbk_export_tshirt_orders']), admin_url('admin-post.php')), 'avbk_export_tshirt_orders');
         $export_matrix_url = wp_nonce_url(add_query_arg(['action' => 'avbk_export_tshirt_matrix'], admin_url('admin-post.php')), 'avbk_export_tshirt_matrix');
         ?>
+
+        <?php avbk_render_orders_overview_filter('tshirt'); ?>
 
         <div style="display: flex; gap: .75rem; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap;">
             <a href="<?php echo esc_url($export_orders_url); ?>" class="button button-secondary">&#128229; Exporteer bestellingen (CSV)</a>
@@ -901,15 +902,16 @@ function avbk_render_order_actions($order, $full_name, $email_suggestion, string
 /** The jubilee book tab: add form, stats and the order table. */
 function avbk_render_orders_book_tab($page_url, $all_members): void {
 ?><?php
-        // Filtering/sorting now happens client-side in the table itself
-        // (avpvh-sortable-table, see avpvh-members/assets/sortable-table.js) — always load the full set.
-        $all_orders = AVBK_DB::get_orders(['order_type' => 'book']);
+        // Column filters run in the browser; overview links also restrict the underlying fee items.
+        $all_orders = AVBK_DB::get_orders(['order_type' => 'book'] + avbk_orders_overview_filters());
         $orders = $all_orders;
 
         $stats = avbk_order_stats($all_orders);
 
         $export_url = wp_nonce_url(add_query_arg(array_merge($_GET, ['action' => 'avbk_export_book_orders']), admin_url('admin-post.php')), 'avbk_export_book_orders');
         ?>
+
+        <?php avbk_render_orders_overview_filter('book'); ?>
 
         <div style="display: flex; gap: .75rem; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap;">
             <a href="<?php echo esc_url($export_url); ?>" class="button button-secondary">&#128229; Exporteer naar CSV</a>
@@ -931,6 +933,30 @@ function avbk_render_orders_book_tab($page_url, $all_members): void {
         <?php avbk_render_book_orders_table($orders); ?>
 
 <?php
+}
+
+/** Keep an overview link scoped to the fee items behind its displayed amount. */
+function avbk_orders_overview_filters(): array {
+    // phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only order list filters.
+    if (!isset($_GET['fee_item_ids'])) {
+        return [];
+    }
+    $ids = wp_parse_id_list(wp_unslash($_GET['fee_item_ids']));
+    // phpcs:enable WordPress.Security.NonceVerification.Recommended
+    return ['fee_item_ids' => $ids, 'payment_status' => 'open'];
+}
+
+/** Show the active overview restriction and an obvious way to remove it. */
+function avbk_render_orders_overview_filter(string $tab): void {
+    if (!avbk_orders_overview_filters()) {
+        return;
+    }
+    $url = add_query_arg(['page' => 'avbk-orders', 'tab' => $tab], admin_url('admin.php'));
+    ?>
+    <div class="notice notice-info inline"><p>Gefilterd op de nog te betalen posten uit het overzicht.
+        <a href="<?php echo esc_url($url); ?>">Alle bestellingen tonen</a>
+    </p></div>
+    <?php
 }
 
 /** The form for adding a book order by hand. */

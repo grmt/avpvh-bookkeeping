@@ -155,6 +155,21 @@ function avbk_render_overview_year_coverage(?object $transaction_range, int $boo
 
 /** Open amounts of one book year per activity. */
 function avbk_render_overview_year_table($open_by_year_activity, $book_year, $activity_links, $open_by_year, array $other_items = []): void {
+    foreach (avbk_overview_order_labels() as $category => $label) {
+        $ids = [];
+        foreach ($other_items as $row) {
+            if (avbk_overview_order_category($row['item']) === $category) {
+                $ids[] = (int) $row['item']->id;
+            }
+        }
+        if ($ids) {
+            $activity_links[$label] = add_query_arg([
+                'page' => 'avbk-orders', 'tab' => $category, 'f_betaling' => 'Open',
+                'fee_item_ids' => implode(',', $ids),
+            ], admin_url('admin.php'));
+        }
+    }
+    $other_items = array_values(array_filter($other_items, static fn($row) => avbk_overview_order_category($row['item']) === ''));
 ?><table class="wp-list-table widefat striped" style="max-width:760px;margin-bottom:1rem">
             <thead><tr><th scope="col">Activiteit</th><th scope="col" style="width:12em">Openstaand</th></tr></thead>
             <tbody>
@@ -169,6 +184,17 @@ function avbk_render_overview_year_table($open_by_year_activity, $book_year, $ac
             <tfoot><tr><th scope="row">Totaal <?php echo esc_html($book_year); ?></th><td>&euro; <?php echo esc_html(number_format($open_by_year[$book_year], 2, ',', '.')); ?></td></tr></tfoot>
         </table>
 <?php
+}
+
+/** Book and clothing orders get their own rows and link to Bestellingen. */
+function avbk_overview_order_labels(): array {
+    return ['book' => 'Bestellingen — boeken', 'tshirt' => 'Bestellingen — lustrumkleding'];
+}
+
+/** Only positive, unpaid order items belong in the unpaid orders filter. */
+function avbk_overview_order_category(object $item): string {
+    $category = (string) ($item->category ?? '');
+    return $item->type === 'other' && (float) $item->remaining > 0.005 && isset(avbk_overview_order_labels()[$category]) ? $category : '';
 }
 
 /** The individual open items behind the row without an activity link. */
@@ -404,7 +430,7 @@ function avbk_overview_open_items(int $member_id, array $shown_book_years, array
         $activity_id = (int) ($item->activity_id ?? 0);
         $label = $activity_id && isset($activity_names[$activity_id])
             ? $activity_names[$activity_id]
-            : 'Overige / niet aan activiteit gekoppeld';
+            : (avbk_overview_order_labels()[avbk_overview_order_category($item)] ?? 'Overige / niet aan activiteit gekoppeld');
         $open[] = [$book_year, $label, (float) $item->remaining, $item];
     }
     return $open;
