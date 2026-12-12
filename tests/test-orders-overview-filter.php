@@ -1,6 +1,7 @@
 <?php
 /** Overview links restrict both the order list and CSV export. Fictional data only. */
 define('ABSPATH', __DIR__ . '/');
+define('AVBK_PLUGIN_URL', 'https://example.test/wp-content/plugins/avpvh-bookkeeping/');
 function wp_unslash($value) { return $value; }
 function wp_parse_id_list($value) { return array_values(array_unique(array_map('absint', is_array($value) ? $value : preg_split('/[\s,]+/', $value)))); }
 function absint($value) { return abs((int) $value); }
@@ -9,6 +10,7 @@ function sanitize_text_field($value) { return trim($value); }
 function esc_url($value) { return htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); }
 function esc_html($value) { return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'); }
 function esc_attr($value) { return esc_html($value); }
+function wp_json_encode($value) { return json_encode($value); }
 function admin_url($path) { return 'https://example.test/wp-admin/' . $path; }
 function home_url($path) { return 'https://example.test' . $path; }
 function add_query_arg($args, $url = '', $base_url = '') {
@@ -23,6 +25,9 @@ function wp_nonce_field($action) { echo '<input type="hidden" name="_wpnonce" va
 function get_option($key, $default = false) { return $default; }
 function wp_date($format, $timestamp) { return gmdate($format, $timestamp); }
 function selected($value, $expected) { echo $value === $expected ? ' selected' : ''; }
+function wp_enqueue_style(...$args) {}
+function wp_enqueue_script($handle, $src, $deps, $version, $footer) { $GLOBALS['enqueued'][$handle] = compact('src', 'deps', 'footer'); }
+function avbk_asset_version($path) { return 'test'; }
 require dirname(__DIR__) . '/includes/interface-component.php';
 require dirname(__DIR__) . '/includes/class-db.php';
 require dirname(__DIR__) . '/includes/class-admin.php';
@@ -68,6 +73,10 @@ function check(bool $ok, string $label): void {
     $failures += $ok ? 0 : 1;
 }
 $_GET = [];
+(new AVBK_Admin())->enqueue_assets('bookkeeping_page_avbk-orders');
+check(($GLOBALS['enqueued']['avbk-order-stats'] ?? null) === [
+    'src' => AVBK_PLUGIN_URL . 'assets/order-stats.js', 'deps' => ['avpvh-sortable-table'], 'footer' => true,
+], 'The order summary script loads with the shared filter component on the orders page');
 check(avbk_orders_overview_filters() === [], 'Normal order pages have no overview restriction');
 check(count(AVBK_DB::get_orders()) === 5, 'Normal order queries keep their full list');
 $_GET = ['fee_item_ids' => '10,11,12,13,10'];
@@ -110,17 +119,22 @@ foreach (['book', 'tshirt'] as $tab) {
         }
         $html = ob_get_clean();
         $scenario = $tab . ' / ' . ($selection === null ? 'unfiltered' : ($selection === '' ? 'empty selection' : 'overview selection'));
-        preg_match_all('/<tr id="order-(\d+)">/', $html, $rows);
+        preg_match_all('/<tr id="order-(\d+)"\s/', $html, $rows);
         $expected_ids = $selection === null ? [1, 2, 3, 4, 5] : ($selection === '' ? [] : [1, 2]);
         check(array_map('intval', $rows[1]) === $expected_ids, "$scenario: the rendered table contains exactly the expected orders");
         check(str_contains($html, 'nog te betalen posten uit het overzicht') === ($selection !== null), "$scenario: the restriction notice is shown only when active");
+        check(str_contains($html, 'class="avbk-order-stats is-filtered"') === ($selection !== null), "$scenario: the cards visibly indicate an overview restriction");
+        check(str_contains($html, 'data-order-table="' . $tab . '"') && str_contains($html, 'data-order-stats="' . $tab . '"'), "$scenario: the cards are linked to their order table");
+        preg_match_all('/data-order-values="([^"]+)"/', $html, $row_values);
+        $contributions = array_map(fn($value) => json_decode(html_entity_decode($value, ENT_QUOTES, 'UTF-8'), true), $row_values[1]);
+        check(count($contributions) === count($expected_ids) && array_sum(array_column($contributions, 'total_orders')) === count($expected_ids), "$scenario: each rendered order supplies its numeric summary contribution");
         if ($selection !== null) {
             preg_match('/href="([^"]+)">Alle bestellingen tonen<\/a>/', $html, $clear_link);
             parse_str(parse_url(html_entity_decode($clear_link[1], ENT_QUOTES, 'UTF-8'), PHP_URL_QUERY), $clear_args);
             check($clear_args === ['page' => 'avbk-orders', 'tab' => $tab], "$scenario: clearing the filter keeps the current tab");
         }
         if ($selection !== null && $selection !== '') {
-            check(str_contains($html, '&euro; 60,00 nog open'), "$scenario: summary cards show the selected outstanding amount");
+            check(str_contains($html, 'data-order-stat="open_amount" data-order-format="money">60,00</span> nog open'), "$scenario: summary cards show the selected outstanding amount");
         }
         preg_match('/href="([^"]+)"[^>]*>[^<]*Exporteer (?:naar CSV|bestellingen \(CSV\))<\/a>/', $html, $export_link);
         parse_str(parse_url(html_entity_decode($export_link[1], ENT_QUOTES, 'UTF-8'), PHP_URL_QUERY), $export_args);

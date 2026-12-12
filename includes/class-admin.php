@@ -257,6 +257,9 @@ class AVBK_Admin implements AVBK_Component {
             wp_enqueue_style('avbk-balance-admin', AVBK_PLUGIN_URL . 'assets/balance.css', ['avpvh-sortable-table'], avbk_asset_version('assets/balance.css'));
             wp_enqueue_script('avbk-balance-admin', AVBK_PLUGIN_URL . 'assets/balance.js', ['avpvh-sortable-table'], avbk_asset_version('assets/balance.js'), true);
         }
+        if (str_contains($hook, 'avbk-orders')) {
+            wp_enqueue_script('avbk-order-stats', AVBK_PLUGIN_URL . 'assets/order-stats.js', ['avpvh-sortable-table'], avbk_asset_version('assets/order-stats.js'), true);
+        }
         if (str_contains($hook, 'avbk-reminders')) {
             // The selection table is avpvh-members' shared sortable table.
             wp_enqueue_style('avpvh-sortable-table');

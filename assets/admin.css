@@ -24,6 +24,23 @@
     color: #555;
 }
 
+.avbk-order-stats-scope {
+    display: block;
+    margin: 1rem 0 -.5rem;
+    color: #50575e;
+}
+
+.avbk-order-stats.is-filtered .avbk-order-stats-scope {
+    color: #135e96;
+    font-weight: 600;
+}
+
+.avbk-order-stats.is-filtered .card {
+    border-color: #72aee6;
+    border-top: 3px solid #2271b1;
+    background: #f0f6fc;
+}
+
 /* The shared sortable/filterable table stylesheet (avpvh-members'
    sortable-table.css) is also used on admin screens; keep WordPress
    admin's normal readable font size there. */
