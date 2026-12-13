@@ -105,6 +105,13 @@ check(str_contains($body, 'De overboeking van €&nbsp;105,00 op 7-10-2026 betaa
 $items = call('balance_selection_items', [10, 11], $allowed);
 $html = call('balance_request_mail_html', (object) ['id' => 1, 'first_name' => 'Anna'], $items, ['applied' => 0.0, 'sources' => [], 'left' => 0.0], 'https://example.test/');
 check(!str_contains($html, 'tegoed') && str_contains($html, 'Totaal') && str_contains($html, 'PVH-1-F10-11<'), 'without credit: total and all items in the reference');
+check(!str_contains($html, 'gaat over'), 'to the member: no line about whom it is for');
+
+// A reminder via a partner says whom it is about.
+require_once AVBK_PLUGIN_DIR . 'includes/class-reminder-rules.php';
+$items = call('balance_selection_items', [10, 11], $allowed);
+$html = call('balance_request_mail_html', (object) ['id' => 1, 'first_name' => 'Anna', 'last_name' => 'Visser', 'mail_via' => ['via' => 'partner', 'name' => 'Bram Visser']], $items, ['applied' => 0.0, 'sources' => [], 'left' => 0.0], 'https://example.test/');
+check(str_contains($html, '<p>Dag Anna,</p><p><em>Deze herinnering gaat over Anna. We sturen hem naar jou als partner'), 'via a partner: greets the member, then says whom it is about');
 
 // The member-page link of a request: the open items, and a housemate in the selection as also[].
 $items = call('balance_selection_items', [10, 11], $allowed);

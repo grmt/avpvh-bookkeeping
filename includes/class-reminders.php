@@ -68,7 +68,7 @@ class AVBK_Reminders implements AVBK_Component {
         $reminders = [];
         foreach ($member_ids as $member_id) {
             $items = $open[$member_id] ?? [];
-            if ($items && AVBK_Reminder_Rules::has_mail_address(AVPVH_DB::get_member($member_id))) {
+            if ($items && AVBK_Reminder_Rules::mail_recipient(AVPVH_DB::get_member($member_id))) {
                 $reminders[] = [
                     'member_id'    => $member_id,
                     'fee_item_ids' => array_map(static fn($item) => (int) $item->id, $items),
@@ -143,8 +143,9 @@ class AVBK_Reminders implements AVBK_Component {
         foreach ($member_ids as $member_id) {
             $member = AVPVH_DB::get_member($member_id);
             $items = AVBK_Admin::open_items_for_reminder($member_id, array_map(static fn($item) => (int) $item->id, $open[$member_id] ?? []));
-            if ($items && AVBK_Reminder_Rules::has_mail_address($member)) {
-                return [$member, $items];
+            $recipient = AVBK_Reminder_Rules::mail_recipient($member);
+            if ($items && $member && $recipient) {
+                return [AVBK_Reminder_Rules::addressed($member, $recipient), $items];
             }
         }
         return [null, []];
@@ -178,9 +179,11 @@ class AVBK_Reminders implements AVBK_Component {
      */
     private static function send_one(object $reminder, string $intro): array {
         $member = AVPVH_DB::get_member((int) $reminder->member_id);
-        if (!AVBK_Reminder_Rules::has_mail_address($member)) {
+        $recipient = AVBK_Reminder_Rules::mail_recipient($member);
+        if (!$member || !$recipient) {
             return ['failed', 'geen geldig e-mailadres'];
         }
+        $member = AVBK_Reminder_Rules::addressed($member, $recipient);
         $items = AVBK_Admin::open_items_for_reminder((int) $reminder->member_id, array_map('intval', explode(',', (string) $reminder->fee_item_ids)));
         if (!$items) {
             return ['skipped', 'niets meer open'];

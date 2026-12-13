@@ -40,11 +40,12 @@ class AVBK_Reminder_Rules {
      * @param object[] $items Open items with ->id, ->remaining, ->created_at, ->is_estimated.
      * @param array{reminders?: int, last_reminder?: ?string, last_request?: ?string} $history
      * @param array<int, object> $activities The items' activities by id, for item_label().
-     * @return array{member_id: int, member: ?object, fee_item_ids: int[], amount: float, count: int, labels: string[], oldest: string, reminders: int, last_reminder: ?string, last_request: ?string, warnings: string[]}
+     * @return array{member_id: int, member: ?object, fee_item_ids: int[], amount: float, count: int, labels: string[], oldest: string, reminders: int, last_reminder: ?string, last_request: ?string, warnings: string[], via: string, via_kind: string}
      */
     public static function candidate(int $member_id, ?object $member, array $items, array $history, bool $disputed, array $activities = []): array {
         $warnings = [];
-        if (!self::has_mail_address($member)) {
+        $recipient = self::mail_recipient($member);
+        if (!$recipient) {
             $warnings[] = 'geen geldig e-mailadres';
         }
         if ($disputed) {
@@ -55,6 +56,8 @@ class AVBK_Reminder_Rules {
         return [
             'member_id'     => $member_id,
             'member'        => $member,
+            'via'           => self::via_label($recipient),
+            'via_kind'      => $recipient && $recipient['via'] !== 'self' ? 'via ' . $recipient['via'] : '',
             'fee_item_ids'  => array_map(static fn($item) => (int) $item->id, $items),
             'amount'        => round(array_sum(array_map(static fn($item) => (float) $item->remaining, $items)), 2),
             'count'         => count($items),
@@ -102,6 +105,68 @@ class AVBK_Reminder_Rules {
     }
 
     /** Whether a member can be mailed: a valid address that isn't a placeholder. */
+    /**
+     * Where a reminder for $member goes: their own address, or else (with
+     * avpvh-members 1.0.171+) a partner's or parent's, by the same rules as
+     * the mailing lists. Null when nobody can be reached.
+     *
+     * @return ?array{email: string, via: string, member_id: int, name: string}
+     */
+    public static function mail_recipient(?object $member): ?array {
+        if (!$member) {
+            return null;
+        }
+        if (function_exists('avpvh_member_mail_recipient')) {
+            $recipient = avpvh_member_mail_recipient((int) ($member->id ?? 0));
+            if (!is_array($recipient) || !self::has_mail_address((object) ['email' => $recipient['email'] ?? ''])) {
+                return null;
+            }
+            return [
+                'email'     => (string) $recipient['email'],
+                'via'       => in_array($recipient['via'] ?? '', ['partner', 'ouder'], true) ? (string) $recipient['via'] : 'self',
+                'member_id' => (int) ($recipient['member_id'] ?? $member->id ?? 0),
+                'name'      => (string) ($recipient['name'] ?? ''),
+            ];
+        }
+        return self::has_mail_address($member)
+            ? ['email' => (string) $member->email, 'via' => 'self', 'member_id' => (int) ($member->id ?? 0), 'name' => '']
+            : null;
+    }
+
+    /** "via partner: Bram Visser" for the Let op column; empty for the member's own address. */
+    public static function via_label(?array $recipient): string {
+        return $recipient && $recipient['via'] !== 'self' ? "via {$recipient['via']}: {$recipient['name']}" : '';
+    }
+
+    /**
+     * $member as the mail should go out: to the recipient's address, and
+     * with ->mail_via set when that is a partner or parent, so the mail
+     * says whom it is about.
+     *
+     * @param array{email: string, via: string, member_id: int, name: string} $recipient
+     */
+    public static function addressed(object $member, array $recipient): object {
+        $addressed = clone $member;
+        $addressed->email = $recipient['email'];
+        if ($recipient['via'] !== 'self') {
+            $addressed->mail_via = ['via' => $recipient['via'], 'name' => $recipient['name']];
+        }
+        return $addressed;
+    }
+
+    /**
+     * The line a mail via a partner or parent opens with, so the reader
+     * knows whom it is about; empty when it goes to the member.
+     */
+    public static function via_note(object $member): string {
+        if (empty($member->mail_via['via'])) {
+            return '';
+        }
+        $name = function_exists('avpvh_format_name') ? avpvh_format_name($member) : trim($member->first_name . ' ' . ($member->last_name ?? ''));
+        $as = $member->mail_via['via'] === 'ouder' ? 'ouder' : 'partner';
+        return "Deze herinnering gaat over {$name}. We sturen hem naar jou als {$as}, omdat we van {$member->first_name} geen e-mailadres hebben.";
+    }
+
     public static function has_mail_address(?object $member): bool {
         $email = strtolower(trim((string) ($member->email ?? '')));
         return $email !== '' && is_email($email) && !str_ends_with($email, '@avpvh.local');
