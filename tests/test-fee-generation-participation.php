@@ -26,6 +26,10 @@ final class AVPVH_DB {
     public static function get_flags_for_member(int $id): array { return []; }
     public static function member_is_fee_exempt(int $id): bool { return $id === 3; }
     public static function get_activity_by_name_year(string $name, int $year): ?object { return (object) ['id' => 3, 'year' => $year]; }
+    public static function get_activity(int $id): object { return (object) ['id' => $id, 'name' => 'Zomerkamp', 'year' => 2026, 'start_date' => '2026-07-01']; }
+    public static function get_participation_for_activity(int $activity_id): array {
+        return [(object) ['member_id' => 1, 'activity_id' => $activity_id, 'nights' => 4]];
+    }
     public static function get_participation(int $member_id, int $activity_id): ?object {
         return $activity_id === 3 && isset(self::$participation[$member_id]) ? (object) self::$participation[$member_id] : null;
     }
@@ -44,8 +48,13 @@ final class AVBK_DB {
     }
     public static function get_contribution_items_with_payments(array $ids, ?int $year = null): array { return []; }
     public static function waive_fee_item(int $id): void {}
-    public static function upsert_contribution_fee_item(int $member_id, int $year, float $amount, string $description, bool $estimated, string $reason, int $activity_id): void {
+    public static array $camp = [];
+    public static function upsert_contribution_fee_item(int $member_id, int $year, float $amount, string $description, string $reason, int $activity_id, array $context = []): void {
         self::$upserted[] = $member_id;
+    }
+    public static function upsert_camp_fee_item(int $member_id, int $activity_id, float $amount, string $description, string $reason, array $context = []): int {
+        self::$camp[] = [$member_id, $amount, $context];
+        return 1;
     }
 }
 require dirname(__DIR__) . '/includes/class-fee-generation.php';
@@ -69,6 +78,10 @@ check(AVBK_DB::$upserted === [1, 4], 'Only members who owe something get an item
 AVPVH_DB::$saved = [];
 AVBK_Fee_Generation::generate_contribution_fees(2026);
 check(AVPVH_DB::$saved === [], 'A second run adds nothing');
+
+// A camp fee carries its nights along, for the logboek.
+check(AVBK_Fee_Generation::generate_camp_fees(2) === 1, 'The camp fee is generated');
+check(AVBK_DB::$camp === [[1, 200.0, ['nights' => 4]]], 'with the nights it was based on');
 
 echo $failures === 0 ? "\nAll checks passed.\n" : "\n$failures check(s) failed.\n";
 exit($failures === 0 ? 0 : 1);
