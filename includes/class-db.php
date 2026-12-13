@@ -2039,8 +2039,12 @@ class AVBK_DB {
         return $detail;
     }
 
-    /** Insert or update the member's contribution fee item for $year. Returns the fee_item id. */
-    public static function upsert_contribution_fee_item(int $member_id, int $year, float $amount, string $description, bool $is_estimated = false, string $estimate_reason = '', int $activity_id = 0): int {
+    /**
+     * Insert or update the member's contribution fee item for $year. Returns
+     * the fee_item id. A new item, or a changed amount, goes into the
+     * logboek with $context (what the amount was based on).
+     */
+    public static function upsert_contribution_fee_item(int $member_id, int $year, float $amount, string $description, bool $is_estimated = false, string $estimate_reason = '', int $activity_id = 0, array $context = []): int {
         global $wpdb;
         $existing = self::get_contribution_fee_item($member_id, $year);
         $data = [
@@ -2062,6 +2066,7 @@ class AVBK_DB {
                     $data,
                     ['id' => $existing->id]
                 );
+                self::audit_recalculated_amount($existing, $amount, $description, $context);
             }
             return (int) $existing->id;
         }
@@ -2070,11 +2075,17 @@ class AVBK_DB {
             'type'            => 'contribution',
             'year'            => $year,
         ] + $data);
-        return (int) $wpdb->insert_id;
+        $fee_item_id = (int) $wpdb->insert_id;
+        self::audit_generated_fee_item($fee_item_id, $member_id, $amount, $description, $context);
+        return $fee_item_id;
     }
 
-    /** Insert or update the member's camp fee item, kept current as attendance/nights change. Returns the fee_item id. */
-    public static function upsert_camp_fee_item(int $member_id, int $activity_id, float $amount, string $description, bool $is_estimated = false, string $estimate_reason = ''): int {
+    /**
+     * Insert or update the member's camp fee item, kept current as
+     * attendance/nights change. Returns the fee_item id. A new item, or a
+     * changed amount, goes into the logboek with $context (e.g. nights).
+     */
+    public static function upsert_camp_fee_item(int $member_id, int $activity_id, float $amount, string $description, bool $is_estimated = false, string $estimate_reason = '', array $context = []): int {
         global $wpdb;
         $existing = self::get_camp_fee_item($member_id, $activity_id);
         if ($existing) {
@@ -2084,6 +2095,7 @@ class AVBK_DB {
                     ['amount_due' => $amount, 'description' => $description, 'is_estimated' => (int) $is_estimated, 'estimate_reason' => $estimate_reason],
                     ['id' => $existing->id]
                 );
+                self::audit_recalculated_amount($existing, $amount, $description, $context);
             }
             return (int) $existing->id;
         }
@@ -2096,7 +2108,49 @@ class AVBK_DB {
             'is_estimated'    => (int) $is_estimated,
             'estimate_reason' => $estimate_reason,
         ]);
-        return (int) $wpdb->insert_id;
+        $fee_item_id = (int) $wpdb->insert_id;
+        self::audit_generated_fee_item($fee_item_id, $member_id, $amount, $description, $context + ['activity_id' => $activity_id]);
+        return $fee_item_id;
+    }
+
+    /**
+     * Logboek entry for an automatically recalculated fee whose amount
+     * changed: old and new amount, what it is now based on, and which
+     * hook recalculated it. Nothing when the amount stayed the same.
+     */
+    private static function audit_recalculated_amount(object $before, float $amount, string $description, array $context): void {
+        $old = (float) $before->amount_due;
+        if (abs($old - $amount) <= 0.005) {
+            return;
+        }
+        $details = ['amount_due' => [$old, round($amount, 2)], 'description' => $description];
+        if ((string) $before->description !== $description) {
+            $details['was'] = (string) $before->description;
+        }
+        self::audit('fee_item.amount', 'fee_item', (int) $before->id, $details + $context + self::recalculation_trigger(), (int) $before->member_id);
+    }
+
+    /** Logboek entry for a fee the plugin generated itself. */
+    private static function audit_generated_fee_item(int $fee_item_id, int $member_id, float $amount, string $description, array $context): void {
+        if ($fee_item_id > 0) {
+            self::audit('fee_item.created', 'fee_item', $fee_item_id, ['amount_due' => round($amount, 2), 'description' => $description] + $context + self::recalculation_trigger(), $member_id);
+        }
+    }
+
+    /** What started a recalculation, in words, e.g. a saved participation or the daily contribution run. */
+    private static function recalculation_trigger(): array {
+        $hook = function_exists('current_filter') ? (string) current_filter() : '';
+        $known = [
+            'avpvh_activity_participation_saved'       => 'deelname opgeslagen',
+            'avpvh_mbrs_member_changed'                => 'ledengegevens gewijzigd',
+            'avbk_generate_contribution_fees'          => 'dagelijkse contributieronde',
+            'admin_post_avbk_generate_contribution_fees_now' => 'contributie genereren/bijwerken',
+            'admin_post_avbk_generate_camp_fees_now'   => 'kampbijdragen genereren/bijwerken',
+        ];
+        if ($hook === '') {
+            return [];
+        }
+        return ['via' => $known[$hook] ?? $hook];
     }
 
     /**
