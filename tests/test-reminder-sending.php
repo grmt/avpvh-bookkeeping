@@ -47,6 +47,7 @@ function avpvh_member_mail_recipient(int $member_id): ?array {
 }
 final class AVPVH_DB {
     public static function get_member(int $id): ?object { return $GLOBALS['members'][$id] ?? null; }
+    public static function get_activity(int $id): ?object { return null; }
 }
 // Fee item id => owner; 29 is already paid.
 $GLOBALS['fee_items'] = [10 => 1, 20 => 2, 30 => 3, 40 => 4, 50 => 5, 70 => 7, 29 => 2];
@@ -58,6 +59,8 @@ final class AVBK_DB {
     public static function log_mail(array $row): void { $GLOBALS['logged'][] = [$row['kind'], $row['member_id'], $row['recipient'], $row['body'], $row['is_html'], $row['status']]; }
     public static function split_fee_description(string $description): array { return ['base' => $description, 'label' => '']; }
     public static function get_open_items_by_member(): array { return self::$open; }
+    public static function get_request_history(): array { return [2 => ['reminders' => 0, 'last_reminder' => null, 'last_request' => '2026-12-11 16:08:06']]; }
+    public static function get_open_dispute_member_ids(): array { return []; }
     public static function get_fee_item(int $id): ?object { return isset($GLOBALS['fee_items'][$id]) ? (object) ['id' => $id, 'member_id' => $GLOBALS['fee_items'][$id]] : null; }
     public static function get_reminder_round(int $id): ?object { return $id === 9 ? (object) ['id' => 9, 'intro' => 'Graag nog betalen.'] : null; }
     public static function claim_pending_reminders(int $round_id, int $limit): array { return self::$claimed; }
@@ -143,6 +146,11 @@ $first = new ReflectionMethod(AVBK_Reminders::class, 'first_mailable');
 [$member, $items] = $first->invoke(null, [7, 3, 4]);
 check($member->id === 2 && $member->email === 'piet@example.test' && array_column($items, 'id') === [30, 40], 'Dirk skipped; the children\'s mail to Piet');
 check($first->invoke(null, [7]) === [null, []], 'Nobody to reach: no preview');
+
+// candidates(): a child mailed via a parent carries when that parent was last asked.
+$rows = array_column(AVBK_Reminder_Rules::candidates(), null, 'member_id');
+check($rows[3]['recipient_last_request'] === '2026-12-11 16:08:06' && $rows[5]['recipient_last_request'] === null && $rows[2]['recipient_last_request'] === null, 'Fien carries Piet\'s last request; Bram (Cas never asked) and Piet himself do not');
+check(AVBK_Reminder_Rules::recipient_line($rows[3], AVBK_Reminder_Rules::DEFAULT_FILTERS, '2026-12-13') === 'mail gaat naar ouder Piet Jansen (kreeg 11-12-2026 zelf al een mail)', 'and the list says so under Fien\'s name');
 
 // handle_start(): the round holds one reminder per address.
 $_POST = ['member_ids' => ['3', '4', '7'], 'intro' => 'Graag nog betalen.', 'request_key' => '0b6b9f8e-1c2d-4e5f-8a9b-0c1d2e3f4a5b'];

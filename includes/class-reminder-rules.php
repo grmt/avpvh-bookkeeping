@@ -215,7 +215,7 @@ class AVBK_Reminder_Rules {
         $line = "mail gaat naar {$recipient['via']} {$recipient['name']}";
         $last = $row['recipient_last_request'] ?? null;
         if (self::asked_recently($last, $filters, $today)) {
-            $line .= ' (kreeg ' . date('d-m-Y', strtotime(substr((string) $last, 0, 10))) . ' zelf al een mail)';
+            $line .= ' (kreeg ' . implode('-', array_reverse(explode('-', substr((string) $last, 0, 10)))) . ' zelf al een mail)';
         }
         return $line;
     }

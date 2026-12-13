@@ -107,6 +107,10 @@ $html = call('balance_request_mail_html', (object) ['id' => 1, 'first_name' => '
 check(!str_contains($html, 'tegoed') && str_contains($html, 'Totaal') && str_contains($html, 'PVH-1-F10-11<'), 'without credit: total and all items in the reference');
 check(!str_contains($html, 'gaat over'), 'to the member: no line about whom it is for');
 
+// A reminder's items: the member's own, and those of members whose mail goes to the same address.
+check(wp_list_pluck(AVBK_Admin::open_items_for_reminder(1, [10, 11, 12]), 'member_id') === array_fill(0, count(AVBK_Admin::open_items_for_reminder(1, [10, 11, 12])), 1), 'a reminder holds only the member\'s own items');
+check(count(AVBK_Admin::open_items_for_reminder(1, [10, 11, 12], [2])) > count(AVBK_Admin::open_items_for_reminder(1, [10, 11, 12])), 'with a household member reached at the same address, theirs too');
+
 // A reminder to a parent greets the parent, lists the child's item "voor" the child, and says why.
 require_once AVBK_PLUGIN_DIR . 'includes/class-reminder-rules.php';
 $items = call('balance_selection_items', [10, 11], $allowed);
