@@ -23,6 +23,15 @@ $GLOBALS['members'] = [
     2 => (object) ['id' => 2, 'first_name' => 'Bram', 'email' => ''],
     4 => (object) ['id' => 4, 'first_name' => 'Dirk', 'email' => ''],
 ];
+function check_admin_referer(string $action): bool { return true; }
+function current_user_can(string $cap): bool { return true; }
+function wp_unslash($value) { return $value; }
+function sanitize_text_field($value) { return trim((string) $value); }
+function sanitize_textarea_field($value) { return trim((string) $value); }
+function admin_url(string $path): string { return "https://example.test/wp-admin/$path"; }
+function add_query_arg(array $args, string $url): string { return $url . '?' . http_build_query($args); }
+final class Test_Redirect extends Exception {}
+function wp_safe_redirect(string $url): void { throw new Test_Redirect($url); }
 final class AVPVH_DB {
     public static function get_member(int $id): ?object { return $GLOBALS['members'][$id] ?? null; }
 }
@@ -41,6 +50,11 @@ final class AVBK_DB {
         ];
     }
     public static function finish_reminder(int $id, string $status, string $error): void { self::$finished[$id] = [$status, $error]; }
+    public static array $rounds = [];
+    public static function create_reminder_round(string $key, string $intro, array $reminders): int {
+        self::$rounds[] = [$key, $intro, $reminders];
+        return 12;
+    }
     public static function reminder_counts(int $round_id): array { return ['pending' => 0, 'sending' => 0, 'sent' => 2, 'failed' => 1, 'skipped' => 1]; }
 }
 final class AVBK_Admin {
@@ -85,6 +99,17 @@ AVBK_DB::$open = $open;
 [$member, $items] = $first->invoke(null, [4, 2]);
 check($member->id === 2 && $member->email === 'cas@example.test' && $member->mail_via === ['via' => 'partner', 'name' => 'Cas Visser'] && count($items) === 1, 'The first member who can be reached, addressed to the partner');
 check($first->invoke(null, [4]) === [null, []], 'Nobody to reach: no preview');
+
+// handle_start(): the round holds the reachable members, re-derived from what is open now.
+$_POST = ['member_ids' => ['2', '4'], 'intro' => 'Graag nog betalen.', 'request_key' => '0b6b9f8e-1c2d-4e5f-8a9b-0c1d2e3f4a5b'];
+try {
+    (new AVBK_Reminders())->handle_start();
+    $redirect = '';
+} catch (Test_Redirect $e) {
+    $redirect = $e->getMessage();
+}
+check(AVBK_DB::$rounds === [['0b6b9f8e-1c2d-4e5f-8a9b-0c1d2e3f4a5b', 'Graag nog betalen.', [['member_id' => 2, 'fee_item_ids' => [20], 'amount' => 5.0]]]], 'The round holds Bram (via partner), not Dirk');
+check(str_contains($redirect, 'round=12'), 'and opens its progress page');
 
 echo $failures === 0 ? "\nAll checks passed.\n" : "\n$failures check(s) failed.\n";
 exit($failures ? 1 : 0);
