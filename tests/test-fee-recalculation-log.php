@@ -55,28 +55,29 @@ function check(bool $ok, string $label): void {
 
 // A camp fee generated when the participation is first saved.
 $GLOBALS['current_filter'] = 'avpvh_activity_participation_saved';
-$id = AVBK_DB::upsert_camp_fee_item(7, 2, 140.0, 'Kamp Zomerkamp 2026 (Volwassenen)', false, '', ['nights' => 7]);
+$id = AVBK_DB::upsert_camp_fee_item(7, 2, 140.0, 'Kamp Zomerkamp 2026 (Volwassenen)', '', ['nights' => 7]);
 check(AVBK_Audit::$log === [['fee_item.created', $id, ['amount_due' => 140.0, 'description' => 'Kamp Zomerkamp 2026 (Volwassenen)', 'nights' => 7, 'activity_id' => 2, 'via' => 'deelname opgeslagen'], 7]], 'a new camp fee is logged with its amount and nights');
 
 // Nights from 7 to 4.
 AVBK_Audit::$log = [];
-AVBK_DB::upsert_camp_fee_item(7, 2, 80.0, 'Kamp Zomerkamp 2026 (Volwassenen)', false, '', ['nights' => 4]);
+AVBK_DB::upsert_camp_fee_item(7, 2, 80.0, 'Kamp Zomerkamp 2026 (Volwassenen)', '', ['nights' => 4]);
 check(AVBK_Audit::$log === [['fee_item.amount', $id, ['amount_due' => [140.0, 80.0], 'description' => 'Kamp Zomerkamp 2026 (Volwassenen)', 'nights' => 4, 'via' => 'deelname opgeslagen'], 7]], 'a recalculated amount is logged as old → new, with the nights');
 
 // Saved again without a change.
 AVBK_Audit::$log = [];
-AVBK_DB::upsert_camp_fee_item(7, 2, 80.0, 'Kamp Zomerkamp 2026 (Volwassenen)', false, '', ['nights' => 4]);
+AVBK_DB::upsert_camp_fee_item(7, 2, 80.0, 'Kamp Zomerkamp 2026 (Volwassenen)', '', ['nights' => 4]);
 check(AVBK_Audit::$log === [], 'an unchanged amount writes nothing');
 
 // A waived fee is never recalculated, so nothing is logged.
 $wpdb->items[$id]->status = 'waived';
-AVBK_DB::upsert_camp_fee_item(7, 2, 20.0, 'Kamp Zomerkamp 2026 (Volwassenen)', false, '', ['nights' => 1]);
+AVBK_DB::upsert_camp_fee_item(7, 2, 20.0, 'Kamp Zomerkamp 2026 (Volwassenen)', '', ['nights' => 1]);
 check(AVBK_Audit::$log === [] && (float) $wpdb->items[$id]->amount_due === 80.0, 'a waived fee stays and is not logged');
 
 // Contribution: the daily run creates it, a new age group changes it.
 $GLOBALS['current_filter'] = 'avbk_generate_contribution_fees';
-$cid = AVBK_DB::upsert_contribution_fee_item(8, 2026, 50.0, 'Contributie 2026 (Volwassenen)', true, 'Leeftijd niet bekend', 3, ['estimate' => 'Leeftijd niet bekend']);
+$cid = AVBK_DB::upsert_contribution_fee_item(8, 2026, 50.0, 'Contributie 2026 (Volwassenen)', 'Leeftijd niet bekend', 3);
 check(AVBK_Audit::$log[0] === ['fee_item.created', $cid, ['amount_due' => 50.0, 'description' => 'Contributie 2026 (Volwassenen)', 'estimate' => 'Leeftijd niet bekend', 'via' => 'dagelijkse contributieronde'], 8], 'a new contribution is logged, with the estimate');
+check((int) $wpdb->items[$cid]->is_estimated === 1 && $wpdb->items[$cid]->estimate_reason === 'Leeftijd niet bekend', 'an estimate reason marks the amount as estimated');
 AVBK_Audit::$log = [];
 $GLOBALS['current_filter'] = 'avpvh_mbrs_member_changed';
 AVBK_DB::upsert_contribution_fee_item(8, 2026, 20.0, 'Contributie 2026 (Jeugd)');

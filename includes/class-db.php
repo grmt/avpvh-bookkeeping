@@ -2041,11 +2041,14 @@ class AVBK_DB {
 
     /**
      * Insert or update the member's contribution fee item for $year. Returns
-     * the fee_item id. A new item, or a changed amount, goes into the
-     * logboek with $context (what the amount was based on).
+     * the fee_item id. An $estimate_reason marks the amount as estimated.
+     * A new item, or a changed amount, goes into the logboek with $context
+     * (what the amount was based on) and the estimate.
      */
-    public static function upsert_contribution_fee_item(int $member_id, int $year, float $amount, string $description, bool $is_estimated = false, string $estimate_reason = '', int $activity_id = 0, array $context = []): int {
+    public static function upsert_contribution_fee_item(int $member_id, int $year, float $amount, string $description, string $estimate_reason = '', int $activity_id = 0, array $context = []): int {
         global $wpdb;
+        $is_estimated = $estimate_reason !== '';
+        $context += $is_estimated ? ['estimate' => $estimate_reason] : [];
         $existing = self::get_contribution_fee_item($member_id, $year);
         $data = [
             'amount_due'      => $amount,
@@ -2082,11 +2085,14 @@ class AVBK_DB {
 
     /**
      * Insert or update the member's camp fee item, kept current as
-     * attendance/nights change. Returns the fee_item id. A new item, or a
-     * changed amount, goes into the logboek with $context (e.g. nights).
+     * attendance/nights change. Returns the fee_item id. An $estimate_reason
+     * marks the amount as estimated. A new item, or a changed amount, goes
+     * into the logboek with $context (e.g. nights) and the estimate.
      */
-    public static function upsert_camp_fee_item(int $member_id, int $activity_id, float $amount, string $description, bool $is_estimated = false, string $estimate_reason = '', array $context = []): int {
+    public static function upsert_camp_fee_item(int $member_id, int $activity_id, float $amount, string $description, string $estimate_reason = '', array $context = []): int {
         global $wpdb;
+        $is_estimated = $estimate_reason !== '';
+        $context += $is_estimated ? ['estimate' => $estimate_reason] : [];
         $existing = self::get_camp_fee_item($member_id, $activity_id);
         if ($existing) {
             if ($existing->status === 'open') {

@@ -49,10 +49,10 @@ final class AVBK_DB {
     public static function get_contribution_items_with_payments(array $ids, ?int $year = null): array { return []; }
     public static function waive_fee_item(int $id): void {}
     public static array $camp = [];
-    public static function upsert_contribution_fee_item(int $member_id, int $year, float $amount, string $description, bool $estimated, string $reason, int $activity_id, array $context = []): void {
+    public static function upsert_contribution_fee_item(int $member_id, int $year, float $amount, string $description, string $reason, int $activity_id, array $context = []): void {
         self::$upserted[] = $member_id;
     }
-    public static function upsert_camp_fee_item(int $member_id, int $activity_id, float $amount, string $description, bool $estimated, string $reason, array $context = []): int {
+    public static function upsert_camp_fee_item(int $member_id, int $activity_id, float $amount, string $description, string $reason, array $context = []): int {
         self::$camp[] = [$member_id, $amount, $context];
         return 1;
     }
