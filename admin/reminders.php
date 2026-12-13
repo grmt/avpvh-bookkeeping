@@ -64,6 +64,7 @@ function avbk_render_reminder_selection(): void {
     avbk_render_reminder_notices();
     ?>
     <p class="description">Iedereen met een openstaand bedrag buiten afgesloten jaren. Aangevinkt zijn de leden die in de laatste <?php echo esc_html($filters['not_reminded_days']); ?> dagen geen betaalverzoek of herinnering kregen en geen waarschuwing hebben. Vink aan of uit wie een mail krijgt.</p>
+    <p class="description">Heeft een lid geen eigen e-mailadres, dan gaat de herinnering naar een partner of ouder; dat staat onder de naam. Per e-mailadres gaat er één mail, met alle aangevinkte posten bij elkaar. Kreeg die partner of ouder zelf onlangs al een mail, dan staat het lid niet aangevinkt: het gaat de volgende keer mee in diens mail.</p>
     <p class="description">Zoek of filter in de velden onder de kolomkoppen; klik op een kolomkop om te sorteren. Alleen de aangevinkte leden die je ziet krijgen een mail. De herinnering noemt alles wat een lid open heeft, niet alleen de gefilterde posten.</p>
     <form method="get" style="display:flex;flex-wrap:wrap;gap:.75rem;align-items:flex-end;margin:1rem 0">
         <input type="hidden" name="page" value="avbk-reminders">
@@ -101,7 +102,7 @@ function avbk_render_reminder_selection(): void {
             </tr></thead>
             <tbody>
                 <?php foreach ($rows as $row) {
-                    avbk_render_reminder_row($row, AVBK_Reminder_Rules::selected_by_default($row, $filters, $today));
+                    avbk_render_reminder_row($row + ['recipient_line' => AVBK_Reminder_Rules::recipient_line($row, $filters, $today)], AVBK_Reminder_Rules::selected_by_default($row, $filters, $today));
                 } ?>
             </tbody>
         </table>
@@ -131,14 +132,14 @@ function avbk_render_reminder_row(array $row, bool $selected): void {
     ?>
                 <tr>
                     <th scope="row" class="check-column"><input type="checkbox" name="member_ids[]" value="<?php echo esc_attr($row['member_id']); ?>" id="<?php echo esc_attr($field); ?>" class="avbk-reminder-member"<?php checked($selected); ?>></th>
-                    <td><label for="<?php echo esc_attr($field); ?>"><a href="<?php echo esc_url($member_url); ?>"><?php echo esc_html($member ? avpvh_format_name($member, 'list') : 'onbekend lid #' . $row['member_id']); ?></a></label></td>
+                    <td><label for="<?php echo esc_attr($field); ?>"><a href="<?php echo esc_url($member_url); ?>"><?php echo esc_html($member ? avpvh_format_name($member, 'list') : 'onbekend lid #' . $row['member_id']); ?></a></label><?php if ($row['recipient_line'] !== '') : ?><br><small><?php echo esc_html($row['recipient_line']); ?></small><?php endif; ?></td>
                     <td data-sort-value="<?php echo esc_attr(number_format($row['amount'], 2, '.', '')); ?>">&euro; <?php echo esc_html(number_format($row['amount'], 2, ',', '.')); ?></td>
                     <td data-filter-value="<?php echo esc_attr(implode('|', $row['labels'])); ?>"><?php echo esc_html(implode(', ', $row['labels'])); ?></td>
                     <td><?php echo esc_html($row['count']); ?></td>
                     <td data-sort-value="<?php echo esc_attr($row['oldest']); ?>"><?php echo $row['oldest'] !== '' ? esc_html(wp_date('d-m-Y', strtotime($row['oldest']))) : '—'; ?></td>
                     <td data-sort-value="<?php echo esc_attr($row['reminders']); ?>" data-filter-value="<?php echo esc_attr($row['reminders'] ? $row['reminders'] . '×' : 'nog niet'); ?>"><?php echo $row['reminders'] ? esc_html($row['reminders'] . '× (laatst ' . wp_date('d-m-Y', strtotime($row['last_reminder'])) . ')') : 'nog niet'; ?></td>
                     <td data-sort-value="<?php echo esc_attr($row['last_request'] ? substr((string) $row['last_request'], 0, 10) : ''); ?>"><?php echo esc_html($last_request); ?></td>
-                    <td data-filter-value="<?php echo esc_attr(implode('|', array_filter([...$row['warnings'], $row['via_kind']])) ?: 'geen'); ?>"><?php if ($row['via'] !== '') : ?><span><?php echo esc_html($row['via']); ?></span><?php echo $row['warnings'] ? '<br>' : ''; endif; ?><span style="color:#b32d2e"><?php echo esc_html(implode(', ', $row['warnings'])); ?></span></td>
+                    <td data-filter-value="<?php echo esc_attr(implode('|', array_filter([...$row['warnings'], $row['via_kind']])) ?: 'geen'); ?>" style="color:#b32d2e"><?php echo esc_html(implode(', ', $row['warnings'])); ?></td>
                 </tr>
     <?php
 }

@@ -40,7 +40,7 @@ class AVBK_Reminder_Rules {
      * @param object[] $items Open items with ->id, ->remaining, ->created_at, ->is_estimated.
      * @param array{reminders?: int, last_reminder?: ?string, last_request?: ?string} $history
      * @param array<int, object> $activities The items' activities by id, for item_label().
-     * @return array{member_id: int, member: ?object, fee_item_ids: int[], amount: float, count: int, labels: string[], oldest: string, reminders: int, last_reminder: ?string, last_request: ?string, warnings: string[], via: string, via_kind: string}
+     * @return array{member_id: int, member: ?object, fee_item_ids: int[], amount: float, count: int, labels: string[], oldest: string, reminders: int, last_reminder: ?string, last_request: ?string, warnings: string[], via: string, via_kind: string, recipient: ?array, recipient_last_request: ?string}
      */
     public static function candidate(int $member_id, ?object $member, array $items, array $history, bool $disputed, array $activities = []): array {
         $warnings = [];
@@ -58,6 +58,10 @@ class AVBK_Reminder_Rules {
             'member'        => $member,
             'via'           => self::via_label($recipient),
             'via_kind'      => $recipient && $recipient['via'] !== 'self' ? 'via ' . $recipient['via'] : '',
+            'recipient'     => $recipient,
+            // Filled in by candidates(): when the partner or parent who gets
+            // the mail was last asked to pay themselves.
+            'recipient_last_request' => null,
             'fee_item_ids'  => array_map(static fn($item) => (int) $item->id, $items),
             'amount'        => round(array_sum(array_map(static fn($item) => (float) $item->remaining, $items)), 2),
             'count'         => count($items),
@@ -139,32 +143,29 @@ class AVBK_Reminder_Rules {
     }
 
     /**
-     * $member as the mail should go out: to the recipient's address, and
-     * with ->mail_via set when that is a partner or parent, so the mail
-     * says whom it is about.
-     *
-     * @param array{email: string, via: string, member_id: int, name: string} $recipient
-     */
-    public static function addressed(object $member, array $recipient): object {
-        $addressed = clone $member;
-        $addressed->email = $recipient['email'];
-        if ($recipient['via'] !== 'self') {
-            $addressed->mail_via = ['via' => $recipient['via'], 'name' => $recipient['name']];
-        }
-        return $addressed;
-    }
-
-    /**
-     * The line a mail via a partner or parent opens with, so the reader
-     * knows whom it is about; empty when it goes to the member.
+     * The line a mail to a partner or parent opens with, so the reader
+     * knows whom it is (also) about; empty when it is only about them.
+     * ->mail_via lists those members: [['via' => 'ouder', 'first_name' =>
+     * 'Fien', 'name' => 'Fien Jansen'], ...]; ->mail_own_items says whether
+     * the reader's own items are in it too.
      */
     public static function via_note(object $member): string {
-        if (empty($member->mail_via['via'])) {
+        $others = (array) ($member->mail_via ?? []);
+        if (!$others) {
             return '';
         }
-        $name = function_exists('avpvh_format_name') ? avpvh_format_name($member) : trim($member->first_name . ' ' . ($member->last_name ?? ''));
-        $as = $member->mail_via['via'] === 'ouder' ? 'ouder' : 'partner';
-        return "Deze herinnering gaat over {$name}. We sturen hem naar jou als {$as}, omdat we van {$member->first_name} geen e-mailadres hebben.";
+        $names = self::dutch_list(array_column($others, 'name'));
+        $first_names = self::dutch_list(array_column($others, 'first_name'));
+        $roles = array_unique(array_column($others, 'via'));
+        $as = count($roles) === 1 ? ($roles[0] === 'ouder' ? 'als ouder' : 'als partner') : 'als partner of ouder';
+        $about = !empty($member->mail_own_items) ? "Deze herinnering gaat ook over {$names}." : "Deze herinnering gaat over {$names}.";
+        return "{$about} We sturen hem naar jou {$as}, omdat we van {$first_names} geen e-mailadres hebben.";
+    }
+
+    /** "Anna", "Anna en Bram", "Anna, Bram en Cas". */
+    private static function dutch_list(array $names): string {
+        $last = array_pop($names);
+        return $names ? implode(', ', $names) . ' en ' . $last : (string) $last;
     }
 
     public static function has_mail_address(?object $member): bool {
@@ -186,8 +187,10 @@ class AVBK_Reminder_Rules {
     }
 
     /**
-     * Whether a shown row is ticked to begin with: mailable, no warnings, and
-     * not asked for payment within the last not_reminded_days days.
+     * Whether a shown row is ticked to begin with: mailable, no warnings,
+     * not asked for payment within the last not_reminded_days days, and,
+     * for a mail via a partner or parent, that person not either (their
+     * next reminder takes this member along in the same mail).
      *
      * @param array{min_amount: float, older_than_days: int, not_reminded_days: int} $filters
      */
@@ -195,8 +198,31 @@ class AVBK_Reminder_Rules {
         if ($row['warnings']) {
             return false;
         }
-        return $row['last_request'] === null
-            || self::days_between(substr($row['last_request'], 0, 10), $today) >= $filters['not_reminded_days'];
+        return !self::asked_recently($row['last_request'], $filters, $today)
+            && !self::asked_recently($row['recipient_last_request'] ?? null, $filters, $today);
+    }
+
+    /**
+     * Under the member's name, for a mail via someone else: whom it goes to,
+     * and that it waits when that person was asked to pay recently, e.g.
+     * "mail gaat naar ouder Piet Jansen (kreeg 10-11-2026 zelf al een mail)".
+     */
+    public static function recipient_line(array $row, array $filters, string $today): string {
+        $recipient = $row['recipient'] ?? null;
+        if (!$recipient || $recipient['via'] === 'self') {
+            return '';
+        }
+        $line = "mail gaat naar {$recipient['via']} {$recipient['name']}";
+        $last = $row['recipient_last_request'] ?? null;
+        if (self::asked_recently($last, $filters, $today)) {
+            $line .= ' (kreeg ' . date('d-m-Y', strtotime(substr((string) $last, 0, 10))) . ' zelf al een mail)';
+        }
+        return $line;
+    }
+
+    /** Whether $last_request (a datetime, or null) lies within the last not_reminded_days days. */
+    public static function asked_recently(?string $last_request, array $filters, string $today): bool {
+        return $last_request !== null && self::days_between(substr($last_request, 0, 10), $today) < $filters['not_reminded_days'];
     }
 
     private static function days_between(string $from, string $to): int {
@@ -240,7 +266,11 @@ class AVBK_Reminder_Rules {
         $activities = array_filter($activities);
         $rows = [];
         foreach ($open as $member_id => $items) {
-            $rows[] = self::candidate($member_id, AVPVH_DB::get_member($member_id), $items, $history[$member_id] ?? [], isset($disputed[$member_id]), $activities);
+            $row = self::candidate($member_id, AVPVH_DB::get_member($member_id), $items, $history[$member_id] ?? [], isset($disputed[$member_id]), $activities);
+            if ($row['recipient'] && $row['recipient']['via'] !== 'self') {
+                $row['recipient_last_request'] = $history[$row['recipient']['member_id']]['last_request'] ?? null;
+            }
+            $rows[] = $row;
         }
         usort($rows, static fn($a, $b) => $b['amount'] <=> $a['amount']);
         return $rows;

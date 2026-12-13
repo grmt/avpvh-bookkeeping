@@ -107,11 +107,11 @@ $html = call('balance_request_mail_html', (object) ['id' => 1, 'first_name' => '
 check(!str_contains($html, 'tegoed') && str_contains($html, 'Totaal') && str_contains($html, 'PVH-1-F10-11<'), 'without credit: total and all items in the reference');
 check(!str_contains($html, 'gaat over'), 'to the member: no line about whom it is for');
 
-// A reminder via a partner says whom it is about.
+// A reminder to a parent greets the parent, lists the child's item "voor" the child, and says why.
 require_once AVBK_PLUGIN_DIR . 'includes/class-reminder-rules.php';
 $items = call('balance_selection_items', [10, 11], $allowed);
-$html = call('balance_request_mail_html', (object) ['id' => 1, 'first_name' => 'Anna', 'last_name' => 'Visser', 'mail_via' => ['via' => 'partner', 'name' => 'Bram Visser']], $items, ['applied' => 0.0, 'sources' => [], 'left' => 0.0], 'https://example.test/');
-check(str_contains($html, '<p>Dag Anna,</p><p><em>Deze herinnering gaat over Anna. We sturen hem naar jou als partner'), 'via a partner: greets the member, then says whom it is about');
+$html = call('balance_request_mail_html', (object) ['id' => 1, 'first_name' => 'Anna', 'mail_own_items' => true, 'mail_via' => [['via' => 'ouder', 'first_name' => 'Fien', 'name' => 'Fien Jansen']]], $items, ['applied' => 0.0, 'sources' => [], 'left' => 0.0], 'https://example.test/');
+check(str_contains($html, '<p>Dag Anna,</p><p><em>Deze herinnering gaat ook over Fien Jansen. We sturen hem naar jou als ouder, omdat we van Fien geen e-mailadres hebben.</em></p>'), 'to a parent: greets the parent, then says whom it is also about');
 
 // The member-page link of a request: the open items, and a housemate in the selection as also[].
 $items = call('balance_selection_items', [10, 11], $allowed);

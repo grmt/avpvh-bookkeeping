@@ -2467,9 +2467,12 @@ class AVBK_Admin implements AVBK_Component {
         return self::balance_request_mail_html($member, $items, self::NO_SETTLEMENT, $balance_url, $intro);
     }
 
-    /** The open items of one member, as a reminder asks for them (no household, no credit). */
-    public static function open_items_for_reminder(int $member_id, array $fee_item_ids): array {
-        return self::balance_selection_items($fee_item_ids, [$member_id]);
+    /**
+     * The open items of a reminder (no credit): the member's own, and those
+     * of $also_member_ids, the members whose mail goes to the same address.
+     */
+    public static function open_items_for_reminder(int $member_id, array $fee_item_ids, array $also_member_ids = []): array {
+        return self::balance_selection_items($fee_item_ids, array_values(array_unique(array_map('intval', array_merge([$member_id], $also_member_ids)))));
     }
 
     /**
