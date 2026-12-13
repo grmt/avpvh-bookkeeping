@@ -109,7 +109,6 @@ class AVBK_Fee_Generation implements AVBK_Component {
             $year,
             $computed['amount'],
             "Contributie {$year}{$label}",
-            $computed['is_estimated'],
             $computed['reason'],
             (int) $activity->id
         );
@@ -324,7 +323,7 @@ class AVBK_Fee_Generation implements AVBK_Component {
         $label = $computed['rate']->label !== '' ? " ({$computed['rate']->label})" : '';
         $description = trim('Kamp ' . $activity->name . ' ' . $activity->year) . $label;
         AVBK_DB::upsert_camp_fee_item(
-            $member_id, $activity_id, $computed['amount'], $description, $computed['is_estimated'], $computed['reason']
+            $member_id, $activity_id, $computed['amount'], $description, $computed['reason'], ['nights' => $nights]
         );
         return true;
     }

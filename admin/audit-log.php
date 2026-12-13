@@ -136,6 +136,7 @@ function avbk_audit_field_label(string $key): string {
         'removed' => 'verwijderd', 'reason' => 'reden', 'duplicate_of' => 'dubbel van', 'year' => 'jaar', 'count' => 'aantal',
         'ids' => 'nummers', 'outcome' => 'uitkomst', 'cancellation_mail' => 'annuleringsmail', 'category' => 'categorie',
         'allocation_id' => 'koppeling', 'activity_id' => 'activiteit',
+        'nights' => 'nachten', 'was' => 'was', 'estimate' => 'schatting', 'via' => 'aanleiding',
     ];
     return $labels[$key] ?? $key;
 }
