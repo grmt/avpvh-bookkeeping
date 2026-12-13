@@ -14,6 +14,27 @@ class AVBK_Reminder_Rules {
     public const DEFAULT_FILTERS = ['min_amount' => 0.01, 'older_than_days' => 0, 'not_reminded_days' => 14];
 
     /**
+     * Why an amount is not certain, in words: no age known at all (the
+     * adult rate was assumed), or only the birth year (the age bracket
+     * may be off near a birthday).
+     *
+     * @param object[] $items
+     * @return string[]
+     */
+    public static function estimate_warnings(array $items): array {
+        $warnings = [];
+        foreach ($items as $item) {
+            if (empty($item->is_estimated)) {
+                continue;
+            }
+            $warnings[] = str_starts_with((string) ($item->estimate_reason ?? ''), 'Alleen geboortejaar')
+                ? 'alleen geboortejaar bekend'
+                : 'leeftijd onbekend';
+        }
+        return array_values(array_unique($warnings));
+    }
+
+    /**
      * One row of the overview: what a member owes and how they were asked.
      *
      * @param object[] $items Open items with ->id, ->remaining, ->created_at, ->is_estimated.
@@ -29,9 +50,7 @@ class AVBK_Reminder_Rules {
         if ($disputed) {
             $warnings[] = 'open bericht';
         }
-        if (array_filter($items, static fn($item) => !empty($item->is_estimated))) {
-            $warnings[] = 'geschat bedrag';
-        }
+        $warnings = array_merge($warnings, self::estimate_warnings($items));
         $dates = array_filter(array_map(static fn($item) => substr((string) ($item->created_at ?? ''), 0, 10), $items));
         return [
             'member_id'     => $member_id,
