@@ -1321,6 +1321,7 @@ class AVBK_Admin implements AVBK_Component {
         $household_hint = trim(self::household_payment_hint($member_id));
         return '<!doctype html><html><body style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5">'
             . '<p>Dag ' . esc_html((string) $member->first_name) . ',</p>'
+            . self::mail_via_note_html($member)
             . ($intro !== '' ? wpautop(esc_html($intro)) : '<p>Zou je dit willen betalen?</p>')
             . self::balance_items_table_html($items, $settlement['applied'], $member_id)
             . self::credit_explanation_html($settlement, $member_id)
@@ -1333,6 +1334,15 @@ class AVBK_Admin implements AVBK_Component {
             . self::balance_request_login_help_html($balance_url)
             . '<p>Groet,<br>' . esc_html((string) get_option('avbk_penningmeester_name', 'de penningmeester')) . '</p>'
             . '</body></html>';
+    }
+
+    /** For a reminder sent to a partner or parent: whom it is about. */
+    private static function mail_via_note_html(object $member): string {
+        if (empty($member->mail_via)) {
+            return '';
+        }
+        $note = AVBK_Reminder_Rules::via_note($member);
+        return $note !== '' ? '<p><em>' . esc_html($note) . '</em></p>' : '';
     }
 
     private static function mail_amount_html(float $value): string {

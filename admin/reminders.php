@@ -138,7 +138,7 @@ function avbk_render_reminder_row(array $row, bool $selected): void {
                     <td data-sort-value="<?php echo esc_attr($row['oldest']); ?>"><?php echo $row['oldest'] !== '' ? esc_html(wp_date('d-m-Y', strtotime($row['oldest']))) : '—'; ?></td>
                     <td data-sort-value="<?php echo esc_attr($row['reminders']); ?>" data-filter-value="<?php echo esc_attr($row['reminders'] ? $row['reminders'] . '×' : 'nog niet'); ?>"><?php echo $row['reminders'] ? esc_html($row['reminders'] . '× (laatst ' . wp_date('d-m-Y', strtotime($row['last_reminder'])) . ')') : 'nog niet'; ?></td>
                     <td data-sort-value="<?php echo esc_attr($row['last_request'] ? substr((string) $row['last_request'], 0, 10) : ''); ?>"><?php echo esc_html($last_request); ?></td>
-                    <td data-filter-value="<?php echo esc_attr($row['warnings'] ? implode('|', $row['warnings']) : 'geen'); ?>" style="color:#b32d2e"><?php echo esc_html(implode(', ', $row['warnings'])); ?></td>
+                    <td data-filter-value="<?php echo esc_attr(implode('|', array_filter([...$row['warnings'], $row['via_kind']])) ?: 'geen'); ?>"><?php if ($row['via'] !== '') : ?><span><?php echo esc_html($row['via']); ?></span><?php echo $row['warnings'] ? '<br>' : ''; endif; ?><span style="color:#b32d2e"><?php echo esc_html(implode(', ', $row['warnings'])); ?></span></td>
                 </tr>
     <?php
 }

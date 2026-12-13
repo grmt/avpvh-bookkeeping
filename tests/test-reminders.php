@@ -78,4 +78,40 @@ check(!AVBK_Reminder_Rules::selected_by_default($warned, $filters, $today), 'A w
 // subject()
 check(AVBK_Reminder_Rules::subject([1]) === 'Herinnering: openstaande betaling' && AVBK_Reminder_Rules::subject([1, 2]) === 'Herinnering: openstaande betalingen', 'Subject singular and plural');
 
+// mail_recipient(): without avpvh-members' helper, only the member's own address.
+$bram = (object) ['id' => 5, 'first_name' => 'Bram', 'last_name' => 'Visser', 'email' => ''];
+check(AVBK_Reminder_Rules::mail_recipient(null) === null, 'No member, no recipient');
+check(AVBK_Reminder_Rules::mail_recipient($bram) === null, 'Without the helper, no address means no recipient');
+check(AVBK_Reminder_Rules::mail_recipient((object) ['id' => 1, 'email' => 'anna@example.test']) === ['email' => 'anna@example.test', 'via' => 'self', 'member_id' => 1, 'name' => ''], 'Without the helper, the own address');
+
+// With the helper: a partner or parent, or nobody.
+$GLOBALS['recipients'] = [
+    5 => ['email' => 'cas@example.test', 'via' => 'partner', 'member_id' => 6, 'name' => 'Cas Visser'],
+    7 => ['email' => 'piet@example.test', 'via' => 'ouder', 'member_id' => 8, 'name' => 'Piet Jansen'],
+    9 => ['email' => 'kapot', 'via' => 'partner', 'member_id' => 10, 'name' => 'Dirk'],
+];
+if (!function_exists('avpvh_member_mail_recipient')) {
+    // Defined here, at run time, so the checks above ran without it.
+    function avpvh_member_mail_recipient(int $member_id): ?array { return $GLOBALS['recipients'][$member_id] ?? null; }
+}
+$via_partner = AVBK_Reminder_Rules::mail_recipient($bram);
+check($via_partner === $GLOBALS['recipients'][5], 'A partner\'s address is used');
+check(AVBK_Reminder_Rules::mail_recipient((object) ['id' => 9]) === null, 'An invalid address from the helper counts as none');
+check(AVBK_Reminder_Rules::mail_recipient((object) ['id' => 11]) === null, 'Nobody to reach');
+
+$row = AVBK_Reminder_Rules::candidate(5, $bram, [$item(16, 5.0, '2026-02-01')], [], false);
+check($row['warnings'] === [] && $row['via'] === 'via partner: Cas Visser' && $row['via_kind'] === 'via partner', 'Shown as via partner, not as a missing address');
+check(AVBK_Reminder_Rules::selected_by_default($row, $filters, $today), 'and still ticked');
+$nobody = AVBK_Reminder_Rules::candidate(11, (object) ['id' => 11], [$item(17, 5.0, '2026-02-01')], [], false);
+check($nobody['warnings'] === ['geen geldig e-mailadres'] && $nobody['via'] === '', 'Nobody to reach: geen geldig e-mailadres');
+
+// addressed() and via_note()
+$addressed = AVBK_Reminder_Rules::addressed($bram, $via_partner);
+check($addressed->email === 'cas@example.test' && $bram->email === '', 'The mail goes to the partner; the member is not changed');
+check(AVBK_Reminder_Rules::via_note($addressed) === 'Deze herinnering gaat over Bram Visser. We sturen hem naar jou als partner, omdat we van Bram geen e-mailadres hebben.', 'The mail says whom it is about');
+$child = AVBK_Reminder_Rules::addressed((object) ['id' => 7, 'first_name' => 'Fien', 'last_name' => 'Jansen', 'email' => ''], $GLOBALS['recipients'][7]);
+check(str_contains(AVBK_Reminder_Rules::via_note($child), 'als ouder'), 'Via a parent');
+$own = AVBK_Reminder_Rules::addressed((object) ['id' => 1, 'first_name' => 'Anna', 'email' => 'anna@example.test'], ['email' => 'anna@example.test', 'via' => 'self', 'member_id' => 1, 'name' => '']);
+check(!isset($own->mail_via) && AVBK_Reminder_Rules::via_note($own) === '', 'The own address: no extra line');
+
 exit($failures ? 1 : 0);

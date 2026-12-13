@@ -64,18 +64,7 @@ class AVBK_Reminders implements AVBK_Component {
             update_option('avbk_reminder_intro', $intro, false);
         }
         // Re-derive what each member owes now instead of trusting the page.
-        $open = AVBK_DB::get_open_items_by_member();
-        $reminders = [];
-        foreach ($member_ids as $member_id) {
-            $items = $open[$member_id] ?? [];
-            if ($items && AVBK_Reminder_Rules::has_mail_address(AVPVH_DB::get_member($member_id))) {
-                $reminders[] = [
-                    'member_id'    => $member_id,
-                    'fee_item_ids' => array_map(static fn($item) => (int) $item->id, $items),
-                    'amount'       => array_sum(array_map(static fn($item) => (float) $item->remaining, $items)),
-                ];
-            }
-        }
+        $reminders = self::reminders_for($member_ids, AVBK_DB::get_open_items_by_member());
         $round_id = 0;
         if ($reminders && preg_match('/^[0-9a-f-]{36}$/i', $request_key)) {
             $round_id = AVBK_DB::create_reminder_round($request_key, $intro, $reminders);
@@ -87,6 +76,29 @@ class AVBK_Reminders implements AVBK_Component {
         }
         wp_safe_redirect(self::page_url(['round' => $round_id]));
         exit;
+    }
+
+    /**
+     * The round's reminders: each selected member with open items whom a
+     * mail can reach (own address, or a partner's or parent's).
+     *
+     * @param int[]                  $member_ids
+     * @param array<int, object[]>   $open Open items by member.
+     * @return array<int, array{member_id: int, fee_item_ids: int[], amount: float}>
+     */
+    public static function reminders_for(array $member_ids, array $open): array {
+        $reminders = [];
+        foreach ($member_ids as $member_id) {
+            $items = $open[$member_id] ?? [];
+            if ($items && AVBK_Reminder_Rules::mail_recipient(AVPVH_DB::get_member($member_id))) {
+                $reminders[] = [
+                    'member_id'    => $member_id,
+                    'fee_item_ids' => array_map(static fn($item) => (int) $item->id, $items),
+                    'amount'       => (float) array_sum(array_map(static fn($item) => (float) $item->remaining, $items)),
+                ];
+            }
+        }
+        return $reminders;
     }
 
     /** The mail for the first selected member, as it would be sent; in a new tab. */
@@ -143,8 +155,9 @@ class AVBK_Reminders implements AVBK_Component {
         foreach ($member_ids as $member_id) {
             $member = AVPVH_DB::get_member($member_id);
             $items = AVBK_Admin::open_items_for_reminder($member_id, array_map(static fn($item) => (int) $item->id, $open[$member_id] ?? []));
-            if ($items && AVBK_Reminder_Rules::has_mail_address($member)) {
-                return [$member, $items];
+            $recipient = AVBK_Reminder_Rules::mail_recipient($member);
+            if ($items && $member && $recipient) {
+                return [AVBK_Reminder_Rules::addressed($member, $recipient), $items];
             }
         }
         return [null, []];
@@ -178,9 +191,11 @@ class AVBK_Reminders implements AVBK_Component {
      */
     private static function send_one(object $reminder, string $intro): array {
         $member = AVPVH_DB::get_member((int) $reminder->member_id);
-        if (!AVBK_Reminder_Rules::has_mail_address($member)) {
+        $recipient = AVBK_Reminder_Rules::mail_recipient($member);
+        if (!$member || !$recipient) {
             return ['failed', 'geen geldig e-mailadres'];
         }
+        $member = AVBK_Reminder_Rules::addressed($member, $recipient);
         $items = AVBK_Admin::open_items_for_reminder((int) $reminder->member_id, array_map('intval', explode(',', (string) $reminder->fee_item_ids)));
         if (!$items) {
             return ['skipped', 'niets meer open'];
