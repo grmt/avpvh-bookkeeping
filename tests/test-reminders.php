@@ -35,7 +35,10 @@ check($row['oldest'] === '2026-01-05', 'Oldest item');
 check($row['reminders'] === 2 && $row['warnings'] === [], 'History, no warnings');
 
 $warned = AVBK_Reminder_Rules::candidate(2, (object) ['email' => 'lid@avpvh.local'], [$item(12, 10.0, '2026-02-01', 1)], [], true);
-check($warned['warnings'] === ['geen geldig e-mailadres', 'open bericht', 'geschat bedrag'], 'Placeholder address, open dispute and estimate are warned');
+check($warned['warnings'] === ['geen geldig e-mailadres', 'open bericht', 'leeftijd onbekend'], 'Placeholder address, open dispute and unknown age are warned');
+$by_year = (object) ['id' => 13, 'remaining' => 20.0, 'created_at' => '2026-02-01 10:00:00', 'is_estimated' => 1, 'estimate_reason' => 'Alleen geboortejaar 2009 bekend — leeftijd bij benadering (17 jaar).'];
+check(AVBK_Reminder_Rules::estimate_warnings([$by_year]) === ['alleen geboortejaar bekend'], 'Only a birth year is named as such');
+check(AVBK_Reminder_Rules::estimate_warnings([$by_year, $item(14, 5.0, '2026-02-01', 1), $item(15, 5.0, '2026-02-01', 1)]) === ['alleen geboortejaar bekend', 'leeftijd onbekend'], 'Both kinds, each once');
 check(!AVBK_Reminder_Rules::has_mail_address(null) && !AVBK_Reminder_Rules::has_mail_address((object) ['email' => 'geen-adres']), 'No member or no valid address');
 
 // item_label() and the labels of a row
