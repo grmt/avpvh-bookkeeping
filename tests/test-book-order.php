@@ -522,9 +522,12 @@ try {
 require_once AVBK_PLUGIN_DIR . 'includes/class-balance-shortcode.php';
 $balance_sc = new AVBK_Balance_Shortcode(); $balance_sc->register();
 $GLOBALS['current_user_id'] = 42;
+$wpdb->fee_items[900] = (object) ['id' => 900, 'member_id' => 1, 'year' => 2026, 'amount_due' => 25.0, 'type' => 'book', 'category' => '', 'activity_id' => 0, 'status' => 'waived', 'created_at' => '2026-10-09 10:00:00'];
 $profile_html = $balance_sc->render();
+unset($wpdb->fee_items[900]);
 check(str_contains($profile_html, 'avbk-profile-book-card'), 'Member profile displays book order notification card');
 check(str_contains($profile_html, 'Jubileumboek:'), 'Profile card mentions Jubileumboek');
+check(str_contains($profile_html, '<span class="avbk-status-badge">Kwijtgescholden</span></td>'), 'Profile table shows the fee status, without a payment date when nothing is paid');
 check(str_contains($profile_html, '2 exemplaren'), 'Profile card displays total ordered books');
 check(str_contains($profile_html, 'Bestelling bekijken, opmerking toevoegen of bijbestellen'), 'Profile card links to book page');
 

@@ -442,6 +442,16 @@ class Mock_WPDB {
     }
 
     public function get_results(string $query): array {
+        // AVBK_DB::get_member_balance(): the member's fee items, nothing paid yet.
+        if (str_contains($query, 'AS paid_date') && preg_match('/f\.member_id = (\d+)/', $query, $m)) {
+            $res = [];
+            foreach ($this->fee_items as $item) {
+                if ((int) ($item->member_id ?? 0) === (int) $m[1]) {
+                    $res[] = (object) ((array) $item + ['paid' => 0.0, 'paid_date' => null, 'status' => 'open', 'description' => '']);
+                }
+            }
+            return $res;
+        }
         if (str_contains($query, 'avb_order_items')) {
             if (preg_match('/WHERE order_id = (\d+)/', $query, $m)) {
                 $oid = (int) $m[1];
