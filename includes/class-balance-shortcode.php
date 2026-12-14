@@ -301,7 +301,7 @@ class AVBK_Balance_Shortcode implements AVBK_Component {
                     ?>
                     <tr class="<?php echo esc_attr($status_class); ?>">
                         <?php if ($balance['balance'] > 0.005) : ?>
-                            <td>
+                            <td data-col="betalen">
                                 <?php if ($is_credit_row || ($item->status !== 'waived' && $item->remaining > 0.005)) : ?>
                                     <label class="screen-reader-text" for="avbk-pay-<?php echo esc_attr($item->id); ?>"><?php echo esc_html(sprintf('Selecteer %s voor betaling', $parts['base'])); ?></label>
                                     <input type="checkbox" name="pay[]" id="avbk-pay-<?php echo esc_attr($item->id); ?>" value="<?php echo esc_attr($item->id); ?>" form="avbk-balance-payment-selection" <?php checked(in_array((int) $item->id, $selected_pay_ids, true)); ?>>
@@ -309,9 +309,9 @@ class AVBK_Balance_Shortcode implements AVBK_Component {
                             </td>
                         <?php endif; ?>
                         <?php if ($show_member_column) : ?>
-                            <td class="avbk-cell-wrap-words"><?php echo esc_html(avpvh_format_name($combined_members[(int) $item->member_id] ?? $target_member)); ?></td>
+                            <td data-col="lid" class="avbk-cell-wrap-words"><?php echo esc_html(avpvh_format_name($combined_members[(int) $item->member_id] ?? $target_member)); ?></td>
                         <?php endif; ?>
-                        <td class="avbk-col-description">
+                        <td data-col="omschrijving" class="avbk-col-description">
                             <?php echo esc_html($parts['base']); ?>
                             <?php if (!empty($item->is_estimated)) : ?>
                                 <button type="button" class="avbk-estimate-flag" aria-describedby="avbk-estimate-<?php echo esc_attr($item->id); ?>">
@@ -320,12 +320,12 @@ class AVBK_Balance_Shortcode implements AVBK_Component {
                                 </button>
                             <?php endif; ?>
                         </td>
-                        <td><?php echo $parts['label'] !== '' ? esc_html($parts['label']) : '&mdash;'; ?></td>
-                        <td><?php echo $qty !== '' ? esc_html($qty) : '&mdash;'; ?></td>
-                        <td class="avbk-cell-nowrap">&euro; <?php echo esc_html(number_format((float) $item->amount_due, 2, ',', '.')); ?></td>
-                        <td class="avbk-cell-nowrap">&euro; <?php echo esc_html(number_format((float) $item->paid, 2, ',', '.')); ?></td>
-                        <td class="avbk-cell-nowrap">&euro; <?php echo esc_html(number_format((float) $item->remaining, 2, ',', '.')); ?></td>
-                        <td><?php echo self::status_cell_html($status, $item); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in status_cell_html(). ?></td>
+                        <td data-col="tarief"><?php echo $parts['label'] !== '' ? esc_html($parts['label']) : '&mdash;'; ?></td>
+                        <td data-col="aantal"><?php echo $qty !== '' ? esc_html($qty) : '&mdash;'; ?></td>
+                        <td data-col="bedrag" class="avbk-cell-nowrap">&euro; <?php echo esc_html(number_format((float) $item->amount_due, 2, ',', '.')); ?></td>
+                        <td data-col="betaald" class="avbk-cell-nowrap">&euro; <?php echo esc_html(number_format((float) $item->paid, 2, ',', '.')); ?></td>
+                        <td data-col="openstaand" class="avbk-cell-nowrap">&euro; <?php echo esc_html(number_format((float) $item->remaining, 2, ',', '.')); ?></td>
+                        <td data-col="status"><?php echo self::status_cell_html($status, $item); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in status_cell_html(). ?></td>
                     </tr>
                 <?php endforeach; endif; ?>
                 <?php self::render_credit_refund_rows($credit_refunds, $balance['balance'] > 0.005, $show_member_column, $combined_members, $target_member); ?>
@@ -339,15 +339,15 @@ class AVBK_Balance_Shortcode implements AVBK_Component {
                     // display:none and end up drifting out of alignment.
                     ?>
                     <tr>
-                        <?php if ($balance['balance'] > 0.005) : ?><td></td><?php endif; ?>
-                        <?php if ($show_member_column) : ?><th scope="row">Totaal</th><?php else : ?><th scope="row" class="avbk-col-description">Totaal</th><?php endif; ?>
-                        <?php if ($show_member_column) : ?><td class="avbk-col-description"></td><?php endif; ?>
-                        <td class="avpvh-col-optional"></td>
-                        <td class="avpvh-col-optional"></td>
-                        <td></td>
-                        <td class="avpvh-col-optional"></td>
-                        <td class="avbk-cell-nowrap">&euro; <?php echo esc_html(number_format((float) $balance['balance'], 2, ',', '.')); ?></td>
-                        <td></td>
+                        <?php if ($balance['balance'] > 0.005) : ?><td data-col="betalen"></td><?php endif; ?>
+                        <?php if ($show_member_column) : ?><th scope="row" data-col="lid">Totaal</th><?php else : ?><th scope="row" data-col="omschrijving" class="avbk-col-description">Totaal</th><?php endif; ?>
+                        <?php if ($show_member_column) : ?><td data-col="omschrijving" class="avbk-col-description"></td><?php endif; ?>
+                        <td data-col="tarief" class="avpvh-col-optional"></td>
+                        <td data-col="aantal" class="avpvh-col-optional"></td>
+                        <td data-col="bedrag"></td>
+                        <td data-col="betaald" class="avpvh-col-optional"></td>
+                        <td data-col="openstaand" class="avbk-cell-nowrap">&euro; <?php echo esc_html(number_format((float) $balance['balance'], 2, ',', '.')); ?></td>
+                        <td data-col="status"></td>
                     </tr>
                 </tfoot>
             </table>
@@ -423,26 +423,27 @@ class AVBK_Balance_Shortcode implements AVBK_Component {
         return ob_get_clean();
     }
 
-    /** The status badge, with the payment date (paid_on_label()) below it. */
+    /** The status badge, with the payment date (paid_on_label()) next to it. */
     public static function status_cell_html(string $status, object $item): string {
         $html = '<span class="avbk-status-badge">' . esc_html($status) . '</span>';
         $paid_on = self::paid_on_label($item);
         if ($paid_on !== '') {
-            $html .= '<br><small class="avbk-paid-date">' . esc_html($paid_on) . '</small>';
+            $html .= ' <small class="avbk-paid-date">' . esc_html($paid_on) . '</small>';
         }
         return $html;
     }
 
     /**
-     * "betaald op 12-12-2026" under the status of a (partly) paid item, from
-     * the latest transaction allocated to it; '' when nothing is paid yet.
+     * The date next to the status of a paid item ("12-12-2026", the badge
+     * already says Betaald), or "deels betaald op 12-12-2026" next to Open,
+     * from the latest transaction allocated to it; '' when nothing is paid.
      */
     public static function paid_on_label(object $item): string {
         if (empty($item->paid_date) || (float) ($item->paid ?? 0) <= 0.005) {
             return '';
         }
         $date = wp_date('d-m-Y', strtotime((string) $item->paid_date));
-        return $item->remaining > 0.005 ? 'deels betaald, laatst op ' . $date : 'betaald op ' . $date;
+        return $item->remaining > 0.005 ? 'deels betaald op ' . $date : $date;
     }
 
     /**
@@ -478,18 +479,18 @@ class AVBK_Balance_Shortcode implements AVBK_Component {
      */
     private static function render_credit_refund_rows(array $refunds, bool $has_pay_column, bool $show_member_column, array $combined_members, object $target_member): void {
         foreach ($refunds as $refund) : ?>
-                    <tr class="avbk-status-paid">
-                        <?php if ($has_pay_column) : ?><td>&mdash;</td><?php endif; ?>
+                    <tr class="avbk-status-paid avbk-refund-row">
+                        <?php if ($has_pay_column) : ?><td data-col="betalen">&mdash;</td><?php endif; ?>
                         <?php if ($show_member_column) : ?>
-                            <td class="avbk-cell-wrap-words"><?php echo esc_html(avpvh_format_name($combined_members[$refund->member_id] ?? $target_member)); ?></td>
+                            <td data-col="lid" class="avbk-cell-wrap-words"><?php echo esc_html(avpvh_format_name($combined_members[$refund->member_id] ?? $target_member)); ?></td>
                         <?php endif; ?>
-                        <td class="avbk-col-description">Tegoed terugbetaald (<?php echo esc_html(wp_date('d-m-Y', strtotime((string) $refund->transaction_date))); ?>)</td>
-                        <td>&mdash;</td>
-                        <td>&mdash;</td>
-                        <td class="avbk-cell-nowrap">&mdash;</td>
-                        <td class="avbk-cell-nowrap">&minus;&euro; <?php echo esc_html(number_format((float) $refund->amount, 2, ',', '.')); ?></td>
-                        <td class="avbk-cell-nowrap">&mdash;</td>
-                        <td><span class="avbk-status-badge">Terugbetaald</span></td>
+                        <td data-col="omschrijving" class="avbk-col-description">Tegoed terugbetaald (<?php echo esc_html(wp_date('d-m-Y', strtotime((string) $refund->transaction_date))); ?>)</td>
+                        <td data-col="tarief">&mdash;</td>
+                        <td data-col="aantal">&mdash;</td>
+                        <td data-col="bedrag" class="avbk-cell-nowrap">&mdash;</td>
+                        <td data-col="betaald" class="avbk-cell-nowrap">&minus;&euro; <?php echo esc_html(number_format((float) $refund->amount, 2, ',', '.')); ?></td>
+                        <td data-col="openstaand" class="avbk-cell-nowrap">&mdash;</td>
+                        <td data-col="status"><span class="avbk-status-badge">Terugbetaald</span></td>
                     </tr>
         <?php endforeach;
     }

@@ -348,6 +348,12 @@
     white-space: nowrap;
 }
 
+/* The date next to the status badge (paid_on_label()). */
+.avbk-paid-date {
+    color: #646970;
+    white-space: nowrap;
+}
+
 .avbk-status-open .avbk-status-badge {
     background: #fbe3e0;
     color: #a02b1e;
@@ -433,4 +439,127 @@
 
 .avbk-todo button {
     margin-top: .5rem;
+}
+
+/* On a phone the balance table is a list of small blocks instead of
+   columns: description and amount on top, status (with the payment date)
+   and what is still open below, the checkbox in front. Five columns never
+   fit in a profile card that narrow. The cells carry their column in
+   data-col; sorting, filters and the column picker make no sense without
+   a header row, so they go too. */
+@media (max-width: 600px) {
+    .avbk-balance .avpvh-table-wrap {
+        margin-left: 0;
+        margin-right: 0;
+        padding-left: 0;
+        padding-right: 0;
+    }
+
+    .avbk-balance .avpvh-table-tools,
+    .avbk-balance .avpvh-sortable-table thead {
+        display: none;
+    }
+
+    .avbk-balance .avpvh-sortable-table {
+        font-size: .9rem;
+    }
+
+    .avbk-balance .avpvh-sortable-table tbody tr,
+    .avbk-balance .avpvh-sortable-table tfoot tr {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        grid-template-areas:
+            "pay lid lid"
+            "pay desc amount"
+            "pay status open";
+        column-gap: .6rem;
+        row-gap: .15rem;
+        align-items: baseline;
+        padding: .5rem 0;
+        border-bottom: 1px solid #ddd;
+    }
+
+    /* Every line is its own grid, so the checkbox column gets a fixed
+       width: otherwise amounts on lines with and without a checkbox
+       don't line up. */
+    .avbk-balance .avpvh-sortable-table:has([data-col="betalen"]) tbody tr,
+    .avbk-balance .avpvh-sortable-table:has([data-col="betalen"]) tfoot tr {
+        grid-template-columns: 1.25rem 1fr auto;
+    }
+
+    .avbk-balance .avpvh-sortable-table th,
+    .avbk-balance .avpvh-sortable-table td {
+        padding: 0;
+        border: 0;
+    }
+
+    .avbk-balance .avpvh-sortable-table td.avbk-col-description,
+    .avbk-balance .avpvh-sortable-table th.avbk-col-description {
+        max-width: none;
+    }
+
+    .avbk-balance .avpvh-sortable-table [data-col="betalen"] {
+        grid-area: pay;
+        align-self: center;
+    }
+
+    .avbk-balance .avpvh-sortable-table [data-col="lid"] {
+        grid-area: lid;
+        font-weight: 600;
+    }
+
+    .avbk-balance .avpvh-sortable-table [data-col="omschrijving"] {
+        grid-area: desc;
+    }
+
+    .avbk-balance .avpvh-sortable-table [data-col="bedrag"] {
+        grid-area: amount;
+    }
+
+    .avbk-balance .avpvh-sortable-table [data-col="bedrag"],
+    .avbk-balance .avpvh-sortable-table [data-col="betaald"],
+    .avbk-balance .avpvh-sortable-table [data-col="openstaand"] {
+        justify-self: end;
+        text-align: right;
+    }
+
+    .avbk-balance .avpvh-sortable-table [data-col="status"] {
+        grid-area: status;
+    }
+
+    .avbk-balance .avpvh-sortable-table [data-col="openstaand"] {
+        grid-area: open;
+    }
+
+    .avbk-balance .avpvh-sortable-table td[data-col="openstaand"]::before {
+        content: "open ";
+        color: #646970;
+    }
+
+    .avbk-balance .avpvh-sortable-table [data-col="tarief"],
+    .avbk-balance .avpvh-sortable-table [data-col="aantal"],
+    .avbk-balance .avpvh-sortable-table [data-col="betaald"],
+    .avbk-balance .avbk-status-paid td[data-col="openstaand"],
+    .avbk-balance .avbk-status-waived td[data-col="openstaand"],
+    .avbk-balance .avbk-refund-row td[data-col="bedrag"] {
+        display: none;
+    }
+
+    /* A paid line has no checkbox, only a dash: keep the column, drop the dash. */
+    .avbk-balance .avbk-status-paid td[data-col="betalen"],
+    .avbk-balance .avbk-status-waived td[data-col="betalen"] {
+        visibility: hidden;
+    }
+
+    /* What was paid back is the amount of a refund line. */
+    .avbk-balance .avbk-refund-row td[data-col="betaald"] {
+        display: block;
+        grid-area: amount;
+    }
+
+    .avbk-balance .avpvh-sortable-table tfoot tr {
+        border-top: 2px solid #333;
+        border-bottom: 0;
+        font-weight: 600;
+    }
 }
