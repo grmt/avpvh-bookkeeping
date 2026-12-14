@@ -325,7 +325,7 @@ class AVBK_Balance_Shortcode implements AVBK_Component {
                         <td class="avbk-cell-nowrap">&euro; <?php echo esc_html(number_format((float) $item->amount_due, 2, ',', '.')); ?></td>
                         <td class="avbk-cell-nowrap">&euro; <?php echo esc_html(number_format((float) $item->paid, 2, ',', '.')); ?></td>
                         <td class="avbk-cell-nowrap">&euro; <?php echo esc_html(number_format((float) $item->remaining, 2, ',', '.')); ?></td>
-                        <td><span class="avbk-status-badge"><?php echo esc_html($status); ?></span></td>
+                        <td><?php echo self::status_cell_html($status, $item); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in status_cell_html(). ?></td>
                     </tr>
                 <?php endforeach; endif; ?>
                 <?php self::render_credit_refund_rows($credit_refunds, $balance['balance'] > 0.005, $show_member_column, $combined_members, $target_member); ?>
@@ -421,6 +421,28 @@ class AVBK_Balance_Shortcode implements AVBK_Component {
         </div>
         <?php
         return ob_get_clean();
+    }
+
+    /** The status badge, with the payment date (paid_on_label()) below it. */
+    public static function status_cell_html(string $status, object $item): string {
+        $html = '<span class="avbk-status-badge">' . esc_html($status) . '</span>';
+        $paid_on = self::paid_on_label($item);
+        if ($paid_on !== '') {
+            $html .= '<br><small class="avbk-paid-date">' . esc_html($paid_on) . '</small>';
+        }
+        return $html;
+    }
+
+    /**
+     * "betaald op 12-12-2026" under the status of a (partly) paid item, from
+     * the latest transaction allocated to it; '' when nothing is paid yet.
+     */
+    public static function paid_on_label(object $item): string {
+        if (empty($item->paid_date) || (float) ($item->paid ?? 0) <= 0.005) {
+            return '';
+        }
+        $date = wp_date('d-m-Y', strtotime((string) $item->paid_date));
+        return $item->remaining > 0.005 ? 'deels betaald, laatst op ' . $date : 'betaald op ' . $date;
     }
 
     /**

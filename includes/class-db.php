@@ -2924,15 +2924,17 @@ class AVBK_DB {
 
     /**
      * Full itemized balance for a member: every fee item with due/paid/
-     * remaining, plus totals. Computed on read from fee_items + allocations
+     * remaining and ->paid_date (date of the latest paying transaction, or
+     * null), plus totals. Computed on read from fee_items + allocations
      * rather than cached, so it can never drift out of sync.
      */
     public static function get_member_balance(int $member_id): array {
         global $wpdb;
         $items = $wpdb->get_results($wpdb->prepare(
-            "SELECT f.*, COALESCE(SUM(a.amount), 0) AS paid
+            "SELECT f.*, COALESCE(SUM(a.amount), 0) AS paid, MAX(t.transaction_date) AS paid_date
              FROM {$wpdb->prefix}avb_fee_items f
              LEFT JOIN {$wpdb->prefix}avb_transaction_allocations a ON a.fee_item_id = f.id
+             LEFT JOIN {$wpdb->prefix}avb_transactions t ON t.id = a.transaction_id
              WHERE f.member_id = %d
              GROUP BY f.id
              ORDER BY f.year DESC, f.created_at DESC",
