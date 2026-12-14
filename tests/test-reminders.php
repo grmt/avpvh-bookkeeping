@@ -105,13 +105,22 @@ check(AVBK_Reminder_Rules::selected_by_default($row, $filters, $today), 'and sti
 $nobody = AVBK_Reminder_Rules::candidate(11, (object) ['id' => 11], [$item(17, 5.0, '2026-02-01')], [], false);
 check($nobody['warnings'] === ['geen geldig e-mailadres'] && $nobody['via'] === '', 'Nobody to reach: geen geldig e-mailadres');
 
-// addressed() and via_note()
-$addressed = AVBK_Reminder_Rules::addressed($bram, $via_partner);
-check($addressed->email === 'cas@example.test' && $bram->email === '', 'The mail goes to the partner; the member is not changed');
-check(AVBK_Reminder_Rules::via_note($addressed) === 'Deze herinnering gaat over Bram Visser. We sturen hem naar jou als partner, omdat we van Bram geen e-mailadres hebben.', 'The mail says whom it is about');
-$child = AVBK_Reminder_Rules::addressed((object) ['id' => 7, 'first_name' => 'Fien', 'last_name' => 'Jansen', 'email' => ''], $GLOBALS['recipients'][7]);
-check(str_contains(AVBK_Reminder_Rules::via_note($child), 'als ouder'), 'Via a parent');
-$own = AVBK_Reminder_Rules::addressed((object) ['id' => 1, 'first_name' => 'Anna', 'email' => 'anna@example.test'], ['email' => 'anna@example.test', 'via' => 'self', 'member_id' => 1, 'name' => '']);
-check(!isset($own->mail_via) && AVBK_Reminder_Rules::via_note($own) === '', 'The own address: no extra line');
+// via_note(): whom a mail to a partner or parent is (also) about.
+$fien = ['via' => 'ouder', 'first_name' => 'Fien', 'name' => 'Fien Jansen'];
+$joep = ['via' => 'ouder', 'first_name' => 'Joep', 'name' => 'Joep Jansen'];
+check(AVBK_Reminder_Rules::via_note((object) ['mail_via' => [$fien], 'mail_own_items' => false]) === 'Deze herinnering gaat over Fien Jansen. We sturen hem naar jou als ouder, omdat we van Fien geen e-mailadres hebben.', 'Only about a child');
+check(AVBK_Reminder_Rules::via_note((object) ['mail_via' => [$fien, $joep], 'mail_own_items' => true]) === 'Deze herinnering gaat ook over Fien Jansen en Joep Jansen. We sturen hem naar jou als ouder, omdat we van Fien en Joep geen e-mailadres hebben.', 'Also about two children');
+check(str_contains(AVBK_Reminder_Rules::via_note((object) ['mail_via' => [$fien, ['via' => 'partner', 'first_name' => 'Cas', 'name' => 'Cas Visser'], $joep]]), 'Fien Jansen, Cas Visser en Joep Jansen. We sturen hem naar jou als partner of ouder'), 'Partner and children');
+check(AVBK_Reminder_Rules::via_note((object) ['mail_via' => []]) === '' && AVBK_Reminder_Rules::via_note((object) []) === '', 'Only about the reader: no extra line');
+
+// The tick and the line under the name when the partner or parent was asked recently.
+$kid = AVBK_Reminder_Rules::candidate(5, $bram, [$item(18, 5.0, '2026-02-01')], [], false);
+$kid['recipient_last_request'] = '2026-11-10 21:41:52';
+check(!AVBK_Reminder_Rules::selected_by_default($kid, $filters, $today), 'Partner asked 9 days ago: not ticked');
+check(AVBK_Reminder_Rules::recipient_line($kid, $filters, $today) === 'mail gaat naar partner Cas Visser (kreeg 10-11-2026 zelf al een mail)', 'and the line says so');
+$kid['recipient_last_request'] = '2026-10-01 10:00:00';
+check(AVBK_Reminder_Rules::selected_by_default($kid, $filters, $today) && AVBK_Reminder_Rules::recipient_line($kid, $filters, $today) === 'mail gaat naar partner Cas Visser', 'Asked long ago: ticked, plain line');
+$self = AVBK_Reminder_Rules::candidate(1, (object) ['id' => 1, 'email' => 'anna@example.test'], [$item(19, 5.0, '2026-02-01')], [], false);
+check(AVBK_Reminder_Rules::recipient_line($self, $filters, $today) === '', 'Own address: no line');
 
 exit($failures ? 1 : 0);
