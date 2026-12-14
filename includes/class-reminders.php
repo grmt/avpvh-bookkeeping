@@ -79,26 +79,93 @@ class AVBK_Reminders implements AVBK_Component {
     }
 
     /**
-     * The round's reminders: each selected member with open items whom a
-     * mail can reach (own address, or a partner's or parent's).
+     * The round's reminders, one per address: each selected member with
+     * open items whom a mail can reach goes into the mail of that address.
+     * A member without an address of their own goes into the mail of the
+     * partner or parent who gets it (that person's own items only when they
+     * are selected too). The mail is on the address owner's name.
      *
      * @param int[]                  $member_ids
      * @param array<int, object[]>   $open Open items by member.
      * @return array<int, array{member_id: int, fee_item_ids: int[], amount: float}>
      */
     public static function reminders_for(array $member_ids, array $open): array {
-        $reminders = [];
+        $by_address = [];
         foreach ($member_ids as $member_id) {
             $items = $open[$member_id] ?? [];
-            if ($items && AVBK_Reminder_Rules::mail_recipient(AVPVH_DB::get_member($member_id))) {
-                $reminders[] = [
-                    'member_id'    => $member_id,
-                    'fee_item_ids' => array_map(static fn($item) => (int) $item->id, $items),
-                    'amount'       => (float) array_sum(array_map(static fn($item) => (float) $item->remaining, $items)),
-                ];
+            $recipient = $items ? AVBK_Reminder_Rules::mail_recipient(AVPVH_DB::get_member($member_id)) : null;
+            if (!$recipient) {
+                continue;
+            }
+            $address = strtolower($recipient['email']);
+            $by_address[$address] ??= [
+                'member_id'    => $recipient['via'] === 'self' ? $member_id : $recipient['member_id'],
+                'fee_item_ids' => [],
+                'amount'       => 0.0,
+            ];
+            foreach ($items as $item) {
+                $by_address[$address]['fee_item_ids'][] = (int) $item->id;
+                $by_address[$address]['amount'] += (float) $item->remaining;
             }
         }
-        return $reminders;
+        return array_values($by_address);
+    }
+
+    /**
+     * One reminder as it goes out now: to the address of $mail_member, with
+     * what is still open of $fee_item_ids for the members that address
+     * reaches (re-checked here, so a changed address or relation never
+     * mails someone else's items). The member comes back with ->email set
+     * to that address, ->mail_via naming the members it is also about and
+     * ->mail_own_items; null when nobody can be reached.
+     *
+     * @param int[] $fee_item_ids
+     * @return ?array{0: object, 1: object[]}
+     */
+    public static function mail_for(?object $mail_member, array $fee_item_ids): ?array {
+        $recipient = AVBK_Reminder_Rules::mail_recipient($mail_member);
+        if (!$mail_member || !$recipient) {
+            return null;
+        }
+        $address = strtolower($recipient['email']);
+        $allowed = [(int) $mail_member->id];
+        $others = [];
+        foreach (self::item_owner_ids($fee_item_ids) as $owner_id) {
+            if ($owner_id === (int) $mail_member->id) {
+                continue;
+            }
+            $owner = AVPVH_DB::get_member($owner_id);
+            $owner_recipient = AVBK_Reminder_Rules::mail_recipient($owner);
+            if (!$owner || !$owner_recipient || strtolower($owner_recipient['email']) !== $address) {
+                continue;
+            }
+            $allowed[] = $owner_id;
+            if ($owner_recipient['via'] !== 'self') {
+                $others[$owner_id] = ['via' => $owner_recipient['via'], 'first_name' => (string) $owner->first_name, 'name' => avpvh_format_name($owner)];
+            }
+        }
+        $items = AVBK_Admin::open_items_for_reminder((int) $mail_member->id, $fee_item_ids, $allowed);
+        if (!$items) {
+            return [$mail_member, []];
+        }
+        $owners = array_map(static fn($item) => (int) $item->member_id, $items);
+        $addressed = clone $mail_member;
+        $addressed->email = $recipient['email'];
+        $addressed->mail_via = array_values(array_intersect_key($others, array_flip($owners)));
+        $addressed->mail_own_items = in_array((int) $mail_member->id, $owners, true);
+        return [$addressed, $items];
+    }
+
+    /** @param int[] $fee_item_ids @return int[] The members those items belong to. */
+    private static function item_owner_ids(array $fee_item_ids): array {
+        $owners = [];
+        foreach ($fee_item_ids as $fee_item_id) {
+            $item = AVBK_DB::get_fee_item((int) $fee_item_id);
+            if ($item) {
+                $owners[(int) $item->member_id] = true;
+            }
+        }
+        return array_keys($owners);
     }
 
     /** The mail for the first selected member, as it would be sent; in a new tab. */
@@ -145,19 +212,16 @@ class AVBK_Reminders implements AVBK_Component {
     }
 
     /**
-     * The first selected member that can be mailed, with their open items.
+     * The first mail the selection would send, as it would be sent.
      *
      * @param int[] $member_ids
      * @return array{0: ?object, 1: object[]}
      */
     private static function first_mailable(array $member_ids): array {
-        $open = AVBK_DB::get_open_items_by_member();
-        foreach ($member_ids as $member_id) {
-            $member = AVPVH_DB::get_member($member_id);
-            $items = AVBK_Admin::open_items_for_reminder($member_id, array_map(static fn($item) => (int) $item->id, $open[$member_id] ?? []));
-            $recipient = AVBK_Reminder_Rules::mail_recipient($member);
-            if ($items && $member && $recipient) {
-                return [AVBK_Reminder_Rules::addressed($member, $recipient), $items];
+        foreach (self::reminders_for($member_ids, AVBK_DB::get_open_items_by_member()) as $reminder) {
+            $mail = self::mail_for(AVPVH_DB::get_member($reminder['member_id']), $reminder['fee_item_ids']);
+            if ($mail && $mail[1]) {
+                return $mail;
             }
         }
         return [null, []];
@@ -190,13 +254,11 @@ class AVBK_Reminders implements AVBK_Component {
      * @return array{0: string, 1: string} Status and error.
      */
     private static function send_one(object $reminder, string $intro): array {
-        $member = AVPVH_DB::get_member((int) $reminder->member_id);
-        $recipient = AVBK_Reminder_Rules::mail_recipient($member);
-        if (!$member || !$recipient) {
+        $mail = self::mail_for(AVPVH_DB::get_member((int) $reminder->member_id), array_map('intval', explode(',', (string) $reminder->fee_item_ids)));
+        if (!$mail) {
             return ['failed', 'geen geldig e-mailadres'];
         }
-        $member = AVBK_Reminder_Rules::addressed($member, $recipient);
-        $items = AVBK_Admin::open_items_for_reminder((int) $reminder->member_id, array_map('intval', explode(',', (string) $reminder->fee_item_ids)));
+        [$member, $items] = $mail;
         if (!$items) {
             return ['skipped', 'niets meer open'];
         }
@@ -205,9 +267,22 @@ class AVBK_Reminders implements AVBK_Component {
 
     /** @return array{0: string, 1: string} 'sent' or 'failed', and the mailer's error. */
     private static function send_items(object $member, array $items, string $intro): array {
-        $result = AVBK_Admin::send_balance_request($member, $items, ['applied' => 0.0, 'sources' => [], 'left' => 0.0], AVBK_Admin::balance_request_url((int) $member->id, $items), AVBK_Reminder_Rules::subject($items), 'reminder', $intro);
-        $error = $result['error'] !== '' ? $result['error'] : 'niet verstuurd';
-        return $result['sent'] ? ['sent', ''] : ['failed', $error];
+        $url = AVBK_Admin::balance_request_url((int) $member->id, $items);
+        $subject = AVBK_Reminder_Rules::subject($items);
+        $result = AVBK_Admin::send_balance_request($member, $items, ['applied' => 0.0, 'sources' => [], 'left' => 0.0], $url, $subject, 'reminder', $intro);
+        if (!$result['sent']) {
+            return ['failed', $result['error'] !== '' ? $result['error'] : 'niet verstuurd'];
+        }
+        // The mail log holds it under the address owner; the others it is
+        // about get the same entry, so they count as reminded too.
+        $others = array_diff(array_unique(array_map(static fn($item) => (int) $item->member_id, $items)), [(int) $member->id]);
+        if ($others) {
+            $body = AVBK_Admin::balance_request_preview($member, $items, $url, $intro);
+            foreach ($others as $other_id) {
+                avbk_log_sent_mail('reminder', $other_id, (string) $member->email, $subject, $body, ['Content-Type: text/html; charset=UTF-8'], '');
+            }
+        }
+        return ['sent', ''];
     }
 
     /** The browser's batch call while the progress page is open. */
