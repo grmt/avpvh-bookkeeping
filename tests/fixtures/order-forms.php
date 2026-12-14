@@ -87,6 +87,8 @@ class AVPVH_Directory {
 class AVBK_QR {
     public const UNSUPPORTED_BANKS_NOTE = 'De apps van Rabobank, ABN AMRO en Triodos kunnen deze QR-code niet lezen.';
     public static function svg(string $payload): string { return '<svg data-url="' . htmlspecialchars($payload, ENT_QUOTES) . '"></svg>'; }
+    /** The member page's QR (AVBK_Balance_Shortcode): none in these tests. */
+    public static function for_member_balance(int $member_id, float $total, array $items): string { return ''; }
     public static function for_fee_item(int $member_id, object $item): string {
         return empty($GLOBALS['qr_unavailable']) ? '<svg viewBox="0 0 100 100"><rect width="100" height="100"/></svg>' : '';
     }
