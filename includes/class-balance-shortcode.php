@@ -325,7 +325,11 @@ class AVBK_Balance_Shortcode implements AVBK_Component {
                         <td class="avbk-cell-nowrap">&euro; <?php echo esc_html(number_format((float) $item->amount_due, 2, ',', '.')); ?></td>
                         <td class="avbk-cell-nowrap">&euro; <?php echo esc_html(number_format((float) $item->paid, 2, ',', '.')); ?></td>
                         <td class="avbk-cell-nowrap">&euro; <?php echo esc_html(number_format((float) $item->remaining, 2, ',', '.')); ?></td>
-                        <td><span class="avbk-status-badge"><?php echo esc_html($status); ?></span></td>
+                        <td>
+                            <span class="avbk-status-badge"><?php echo esc_html($status); ?></span>
+                            <?php $paid_on = self::paid_on_label($item); ?>
+                            <?php if ($paid_on !== '') : ?><br><small class="avbk-paid-date"><?php echo esc_html($paid_on); ?></small><?php endif; ?>
+                        </td>
                     </tr>
                 <?php endforeach; endif; ?>
                 <?php self::render_credit_refund_rows($credit_refunds, $balance['balance'] > 0.005, $show_member_column, $combined_members, $target_member); ?>
@@ -421,6 +425,18 @@ class AVBK_Balance_Shortcode implements AVBK_Component {
         </div>
         <?php
         return ob_get_clean();
+    }
+
+    /**
+     * "betaald op 12-12-2026" under the status of a (partly) paid item, from
+     * the latest transaction allocated to it; '' when nothing is paid yet.
+     */
+    public static function paid_on_label(object $item): string {
+        if (empty($item->paid_date) || (float) ($item->paid ?? 0) <= 0.005) {
+            return '';
+        }
+        $date = wp_date('d-m-Y', strtotime((string) $item->paid_date));
+        return $item->remaining > 0.005 ? 'deels betaald, laatst op ' . $date : 'betaald op ' . $date;
     }
 
     /**
