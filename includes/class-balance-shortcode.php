@@ -423,26 +423,27 @@ class AVBK_Balance_Shortcode implements AVBK_Component {
         return ob_get_clean();
     }
 
-    /** The status badge, with the payment date (paid_on_label()) below it. */
+    /** The status badge, with the payment date (paid_on_label()) next to it. */
     public static function status_cell_html(string $status, object $item): string {
         $html = '<span class="avbk-status-badge">' . esc_html($status) . '</span>';
         $paid_on = self::paid_on_label($item);
         if ($paid_on !== '') {
-            $html .= '<br><small class="avbk-paid-date">' . esc_html($paid_on) . '</small>';
+            $html .= ' <small class="avbk-paid-date">' . esc_html($paid_on) . '</small>';
         }
         return $html;
     }
 
     /**
-     * "betaald op 12-12-2026" under the status of a (partly) paid item, from
-     * the latest transaction allocated to it; '' when nothing is paid yet.
+     * The date next to the status of a paid item ("12-12-2026", the badge
+     * already says Betaald), or "deels betaald op 12-12-2026" next to Open,
+     * from the latest transaction allocated to it; '' when nothing is paid.
      */
     public static function paid_on_label(object $item): string {
         if (empty($item->paid_date) || (float) ($item->paid ?? 0) <= 0.005) {
             return '';
         }
         $date = wp_date('d-m-Y', strtotime((string) $item->paid_date));
-        return $item->remaining > 0.005 ? 'deels betaald, laatst op ' . $date : 'betaald op ' . $date;
+        return $item->remaining > 0.005 ? 'deels betaald op ' . $date : $date;
     }
 
     /**

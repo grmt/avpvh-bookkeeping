@@ -348,6 +348,12 @@
     white-space: nowrap;
 }
 
+/* The date next to the status badge (paid_on_label()). */
+.avbk-paid-date {
+    color: #646970;
+    white-space: nowrap;
+}
+
 .avbk-status-open .avbk-status-badge {
     background: #fbe3e0;
     color: #a02b1e;
