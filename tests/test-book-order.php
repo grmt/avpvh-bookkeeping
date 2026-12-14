@@ -524,7 +524,15 @@ $balance_sc = new AVBK_Balance_Shortcode(); $balance_sc->register();
 $GLOBALS['current_user_id'] = 42;
 $wpdb->fee_items[900] = (object) ['id' => 900, 'member_id' => 1, 'year' => 2026, 'amount_due' => 25.0, 'type' => 'book', 'category' => '', 'activity_id' => 0, 'status' => 'waived', 'created_at' => '2026-10-09 10:00:00'];
 $profile_html = $balance_sc->render();
-unset($wpdb->fee_items[900]);
+// "Betaal ook voor" a household member: their lines get a Lid cell too.
+$GLOBALS['test_household'][1] = [(object) ['id' => 2, 'first_name' => 'Cas', 'last_name' => 'Jansen']];
+$wpdb->fee_items[901] = (object) ['id' => 901, 'member_id' => 2, 'year' => 2026, 'amount_due' => 10.0, 'type' => 'book', 'category' => '', 'activity_id' => 0, 'status' => 'waived', 'created_at' => '2026-10-09 10:00:00'];
+$_GET = ['also' => ['2']];
+$combined_html = $balance_sc->render();
+$_GET = [];
+unset($GLOBALS['test_household'][1], $wpdb->fee_items[901], $wpdb->fee_items[900]);
+check(str_contains($combined_html, '<td data-col="lid" class="avbk-cell-wrap-words">Cas Jansen</td>'), 'Combined view names the household member on their line');
+check(str_contains($combined_html, '<th scope="row" data-col="lid">Totaal</th>'), 'Combined view puts Totaal in the Lid column');
 check(str_contains($profile_html, 'avbk-profile-book-card'), 'Member profile displays book order notification card');
 check(str_contains($profile_html, 'Jubileumboek:'), 'Profile card mentions Jubileumboek');
 check(str_contains($profile_html, '<span class="avbk-status-badge">Kwijtgescholden</span></td>'), 'Profile table shows the fee status, without a payment date when nothing is paid');

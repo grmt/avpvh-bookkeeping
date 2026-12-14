@@ -73,7 +73,7 @@ class AVPVH_DB {
     public static function get_all_flags(): array { return []; }
     public static function get_activities(): array { return []; }
     public static function get_activity_types(): array { return []; }
-    public static function get_extended_household(int $id): array { return []; }
+    public static function get_extended_household(int $id): array { return $GLOBALS['test_household'][$id] ?? []; }
 }
 
 class AVPVH_Directory {
