@@ -4728,9 +4728,11 @@ class AVBK_DB {
     }
 
     /**
-     * Per member: how often a reminder was sent and when last, and when the
-     * last payment request of any kind went out (mail log, plus the older
-     * per-activity requests of avb_payment_requests).
+     * Per member: how often they were mailed about a payment and when last
+     * (the first payment request counts as a reminder too, as do the
+     * reminder rounds), and when the last payment request of any kind went
+     * out (mail log, plus the older per-activity requests of
+     * avb_payment_requests).
      *
      * @return array<int, array{reminders: int, last_reminder: ?string, last_request: ?string}>
      */
@@ -4740,7 +4742,7 @@ class AVBK_DB {
         $empty = ['reminders' => 0, 'last_reminder' => null, 'last_request' => null];
         $reminders = $wpdb->get_results(
             "SELECT member_id, COUNT(*) AS n, MAX(sent_at) AS last_sent FROM {$wpdb->prefix}avb_mail_log
-             WHERE kind = 'reminder' AND status = 'sent' AND member_id IS NOT NULL GROUP BY member_id"
+             WHERE kind IN ('payment_request', 'reminder') AND status = 'sent' AND member_id IS NOT NULL GROUP BY member_id"
         ) ?: [];
         foreach ($reminders as $row) {
             $history[(int) $row->member_id] = ['reminders' => (int) $row->n, 'last_reminder' => $row->last_sent, 'last_request' => $row->last_sent];
