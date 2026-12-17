@@ -4885,6 +4885,22 @@ class AVBK_DB {
         return $rounds;
     }
 
+    /**
+     * The days payment requests went out (mail log), newest first: they are
+     * sent outside reminder rounds, so Eerdere rondes lists them per day.
+     *
+     * @return object[] Each with ->day (Y-m-d), ->sent, ->failed.
+     */
+    public static function get_payment_request_days(int $limit = 20): array {
+        global $wpdb;
+        return $wpdb->get_results($wpdb->prepare(
+            "SELECT DATE(sent_at) AS day, SUM(status = 'sent') AS sent, SUM(status = 'failed') AS failed
+             FROM {$wpdb->prefix}avb_mail_log WHERE kind = 'payment_request'
+             GROUP BY DATE(sent_at) ORDER BY day DESC LIMIT %d",
+            $limit
+        )) ?: [];
+    }
+
     // -------------------------------------------------------------------
     // Mail log (see avbk_mail())
     // -------------------------------------------------------------------
@@ -4909,7 +4925,7 @@ class AVBK_DB {
     /**
      * WHERE clause and values for the mail log filters.
      *
-     * @param array{kind?: string, member_id?: int, status?: string, search?: string, month?: string} $filters
+     * @param array{kind?: string, member_id?: int, status?: string, search?: string, month?: string, day?: string} $filters
      * @return array{0: string, 1: array<int, int|string>}
      */
     private static function mail_log_where(array $filters): array {
@@ -4936,13 +4952,17 @@ class AVBK_DB {
             $where[] = "DATE_FORMAT(sent_at, '%%Y-%%m') = %s";
             $values[] = $filters['month'];
         }
+        if (!empty($filters['day']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $filters['day'])) {
+            $where[] = 'DATE(sent_at) = %s';
+            $values[] = $filters['day'];
+        }
         return [implode(' AND ', $where), $values];
     }
 
     /**
      * One page of the mail log, newest first, without bodies.
      *
-     * @param array{kind?: string, member_id?: int, status?: string, search?: string, month?: string} $filters
+     * @param array{kind?: string, member_id?: int, status?: string, search?: string, month?: string, day?: string} $filters
      * @return object[]
      */
     public static function get_mail_log(array $filters, int $limit = 50, int $offset = 0): array {
@@ -4961,7 +4981,7 @@ class AVBK_DB {
         // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
     }
 
-    /** @param array{kind?: string, member_id?: int, status?: string, search?: string, month?: string} $filters */
+    /** @param array{kind?: string, member_id?: int, status?: string, search?: string, month?: string, day?: string} $filters */
     public static function count_mail_log(array $filters): int {
         global $wpdb;
         [$where, $values] = self::mail_log_where($filters);

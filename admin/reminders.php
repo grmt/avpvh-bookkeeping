@@ -205,14 +205,17 @@ function avbk_render_reminder_round_members(int $round_id): void {
     <?php
 }
 
-/** The latest rounds with their totals. */
+/** The latest rounds with their totals, then the days payment requests went out. */
 function avbk_render_reminder_rounds(): void {
     $rounds = AVBK_DB::get_reminder_rounds();
-    if (!$rounds) : ?>
-        <p>Nog geen herinneringen verstuurd.</p>
+    $request_days = AVBK_DB::get_payment_request_days();
+    if (!$rounds && !$request_days) : ?>
+        <p>Nog geen betaalverzoeken of herinneringen verstuurd.</p>
         <?php return;
     endif; ?>
-    <table class="widefat striped" style="max-width:900px;margin-top:1rem">
+    <h2>Herinneringsrondes</h2>
+    <?php if ($rounds) : ?>
+    <table class="widefat striped" style="max-width:900px">
         <thead><tr><th scope="col">Datum</th><th scope="col">Door</th><th scope="col">Verstuurd</th><th scope="col">Mislukt</th><th scope="col">Overgeslagen</th><th scope="col">Te gaan</th></tr></thead>
         <tbody>
             <?php foreach ($rounds as $round) :
@@ -224,6 +227,38 @@ function avbk_render_reminder_rounds(): void {
                     <td><?php echo esc_html($round->counts['failed']); ?></td>
                     <td><?php echo esc_html($round->counts['skipped']); ?></td>
                     <td><?php echo esc_html($round->counts['pending'] + $round->counts['sending']); ?></td>
+                </tr>
+            <?php endforeach; ?>
+        </tbody>
+    </table>
+    <?php else : ?>
+        <p>Nog geen herinneringsrondes gestart.</p>
+    <?php endif; ?>
+    <?php avbk_render_payment_request_days($request_days); ?>
+    <?php
+}
+
+/**
+ * The days payment requests went out, each linking to those mails in
+ * Verzonden mails. They count as the first reminder in the Herinnerd column.
+ *
+ * @param object[] $days From AVBK_DB::get_payment_request_days().
+ */
+function avbk_render_payment_request_days(array $days): void {
+    if (!$days) {
+        return;
+    }
+    ?>
+    <h2>Betaalverzoeken</h2>
+    <p class="description">Verstuurd buiten een herinneringsronde om. Ze tellen mee als eerste herinnering in de kolom Herinnerd.</p>
+    <table class="widefat striped" style="max-width:900px">
+        <thead><tr><th scope="col">Dag</th><th scope="col">Verstuurd</th><th scope="col">Mislukt</th></tr></thead>
+        <tbody>
+            <?php foreach ($days as $day) : ?>
+                <tr>
+                    <td><a href="<?php echo esc_url(add_query_arg(['page' => 'avbk-mail-log', 'kind' => 'payment_request', 'day' => $day->day], admin_url('admin.php'))); ?>"><?php echo esc_html(wp_date('d-m-Y', strtotime($day->day))); ?></a></td>
+                    <td><?php echo esc_html((int) $day->sent); ?></td>
+                    <td<?php echo (int) $day->failed ? ' style="color:#b32d2e"' : ''; ?>><?php echo esc_html((int) $day->failed); ?></td>
                 </tr>
             <?php endforeach; ?>
         </tbody>
