@@ -31,6 +31,9 @@ function avbk_render_mail_log(): void {
     <?php if ($member) : ?>
         <p>Mails aan <strong><?php echo esc_html(avpvh_format_name($member, 'list')); ?></strong>. <a href="<?php echo esc_url(avbk_mail_log_url()); ?>">Toon alle mails</a>.</p>
     <?php endif; ?>
+    <?php if ($filters['day']) : ?>
+        <p>Mails van <strong><?php echo esc_html(wp_date('d-m-Y', strtotime($filters['day']))); ?></strong>. <a href="<?php echo esc_url(remove_query_arg(['day', 'paged'])); ?>">Toon alle dagen</a>.</p>
+    <?php endif; ?>
     <?php avbk_render_mail_log_filter_form($filters); ?>
     <p><?php echo esc_html(sprintf('%d %s', $total, $total === 1 ? 'mail' : 'mails')); ?></p>
     <?php if ($mails) : ?>
@@ -51,7 +54,7 @@ function avbk_render_mail_log(): void {
 /**
  * The filters from the query string.
  *
- * @return array{kind: string, member_id: int, status: string, search: string, month: string}
+ * @return array{kind: string, member_id: int, status: string, search: string, month: string, day: string}
  */
 function avbk_mail_log_filters(): array {
     $kind = sanitize_key(wp_unslash($_GET['kind'] ?? ''));
@@ -62,15 +65,17 @@ function avbk_mail_log_filters(): array {
         'status'    => in_array($status, ['sent', 'failed'], true) ? $status : '',
         'search'    => sanitize_text_field(wp_unslash($_GET['s'] ?? '')),
         'month'     => preg_match('/^\d{4}-\d{2}$/', (string) ($_GET['month'] ?? '')) ? (string) $_GET['month'] : '',
+        'day'       => preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['day'] ?? '')) ? (string) $_GET['day'] : '',
     ];
 }
 
-/** @param array{kind: string, member_id: int, status: string, search: string, month: string} $filters */
+/** @param array{kind: string, member_id: int, status: string, search: string, month: string, day: string} $filters */
 function avbk_render_mail_log_filter_form(array $filters): void {
     ?>
     <form method="get" style="display:flex;flex-wrap:wrap;gap:.5rem;align-items:flex-end;margin:1rem 0">
         <input type="hidden" name="page" value="avbk-mail-log">
         <?php if ($filters['member_id']) : ?><input type="hidden" name="member_id" value="<?php echo esc_attr($filters['member_id']); ?>"><?php endif; ?>
+        <?php if ($filters['day']) : ?><input type="hidden" name="day" value="<?php echo esc_attr($filters['day']); ?>"><?php endif; ?>
         <label>Soort<br>
             <select name="kind">
                 <option value="">Alle</option>
