@@ -269,13 +269,22 @@ document.addEventListener('DOMContentLoaded', function () {
         var excludeId = wrapper.dataset.excludeId;
         // Payments of the member's family come first: a double payment is
         // usually a partner or parent paying the same thing again.
+        // They come under their own heading; one of the same amount as
+        // this payment says so, since that is most likely the original.
         var family = (wrapper.dataset.family || '').split(',').filter(Boolean);
+        var txAmount = parseFloat(wrapper.dataset.amount || '');
+        var sameAmount = function (c) {
+            return !isNaN(txAmount) && c.amount !== undefined && Math.abs(parseFloat(c.amount) - txAmount) < 0.005;
+        };
         var candidates = family.map(function (id) {
             var c = cfg.duplicateCandidates.filter(function (x) { return String(x.id) === id; })[0];
-            return c ? { id: c.id, label: 'familie — ' + c.label } : null;
+            return c ? { id: c.id, label: c.label, group: 'family', same: sameAmount(c) } : null;
         }).filter(Boolean).concat(cfg.duplicateCandidates.filter(function (c) {
             return family.indexOf(String(c.id)) === -1;
+        }).map(function (c) {
+            return { id: c.id, label: c.label, group: family.length ? 'other' : '', same: false };
         }));
+        var groupHeadings = { family: 'Van dit lid of huisgenoten', other: 'Andere betalingen' };
         if (!hidden || !input || !list) return;
 
         var activeIndex = -1;
@@ -310,12 +319,20 @@ document.addEventListener('DOMContentLoaded', function () {
             var term = forceEmptyTerm ? '' : input.value.trim().toLowerCase();
             list.innerHTML = '';
             renderedItems = [];
+            var lastGroup = '';
             candidates.forEach(function (c) {
                 if (String(c.id) === String(excludeId)) return;
                 if (term !== '' && c.label.toLowerCase().indexOf(term) === -1) return;
+                if (c.group && c.group !== lastGroup) {
+                    var heading = document.createElement('div');
+                    heading.className = 'avbk-member-combo-heading';
+                    heading.textContent = groupHeadings[c.group];
+                    list.appendChild(heading);
+                    lastGroup = c.group;
+                }
                 var item = document.createElement('div');
                 item.className = 'avbk-duplicate-combo-item';
-                item.textContent = c.label;
+                item.textContent = c.label + (c.same ? ' · zelfde bedrag' : '');
                 item.dataset.id = c.id;
                 item.addEventListener('mousedown', function (e) {
                     e.preventDefault();
@@ -348,7 +365,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (!list.hidden && activeIndex >= 0 && renderedItems[activeIndex]) {
                     e.preventDefault();
                     var item = renderedItems[activeIndex];
-                    selectCandidate(item.dataset.id, item.textContent);
+                    selectCandidate(item.dataset.id, labelFor(item.dataset.id));
                 }
             } else if (e.key === 'Escape') {
                 closeList();

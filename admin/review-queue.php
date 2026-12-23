@@ -536,7 +536,8 @@ function avbk_render_review_config($all_members, $duplicate_candidates): void {
         'last'  => $m->last_name,
     ], $all_members),
     'duplicateCandidates' => array_map(fn($candidate) => [
-        'id'    => (int) $candidate->id,
+        'id'     => (int) $candidate->id,
+        'amount' => number_format((float) $candidate->amount, 2, '.', ''),
         'label' => '#' . $candidate->id . ' — ' . wp_date('d-m-Y', strtotime($candidate->transaction_date))
             . ' — € ' . number_format((float) $candidate->amount, 2, ',', '.') . ' — ' . $candidate->counterparty_name,
     ], $duplicate_candidates),
@@ -808,7 +809,7 @@ function avbk_render_review_secondary_forms($tx, array $family_duplicates = []):
                 <input type="hidden" name="action" value="avbk_mark_transaction_duplicate">
                 <input type="hidden" name="transaction_id" value="<?php echo esc_attr($tx->id); ?>">
                 <label>Dubbele betaling van
-                    <div class="avbk-duplicate-combo" data-exclude-id="<?php echo esc_attr($tx->id); ?>" data-family="<?php echo esc_attr(implode(',', $family_duplicates)); ?>">
+                    <div class="avbk-duplicate-combo" data-exclude-id="<?php echo esc_attr($tx->id); ?>" data-amount="<?php echo esc_attr(number_format((float) $tx->amount, 2, '.', '')); ?>" data-family="<?php echo esc_attr(implode(',', $family_duplicates)); ?>">
                         <input type="hidden" name="duplicate_of" class="avbk-duplicate-combo-value" value="">
                         <input type="text" class="avbk-duplicate-combo-input" autocomplete="off" placeholder="&mdash; kies de oorspronkelijke transactie &mdash;" value="">
                         <div class="avbk-duplicate-combo-list" hidden></div>
