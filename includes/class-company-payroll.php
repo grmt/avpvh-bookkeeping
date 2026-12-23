@@ -30,7 +30,7 @@ class AVBK_Company_Payroll {
         if (!self::enabled($company_id)) {
             return [];
         }
-        return $wpdb->get_results($wpdb->prepare("SELECT id, source_reference, filename, document_kind, document_period, added_at FROM {$wpdb->prefix}avb_company_documents WHERE company_id = %d AND document_kind IN ('payslip','payroll_tax') AND document_period >= %s AND document_period < %s ORDER BY document_period DESC, document_kind, id DESC LIMIT 500", $company_id, $year . '-01-01', ($year + 1) . '-01-01'));
+        return $wpdb->get_results($wpdb->prepare("SELECT id, source_reference, filename, document_kind, document_period, added_at, payment_reference, due_date, amount_total, transaction_id, paid_at FROM {$wpdb->prefix}avb_company_documents WHERE company_id = %d AND document_kind IN ('payslip','payroll_tax') AND document_period >= %s AND document_period < %s ORDER BY document_period DESC, document_kind, id DESC LIMIT 500", $company_id, $year . '-01-01', ($year + 1) . '-01-01'));
     }
 
     public static function save_payments(int $company_id, string $period, array $entries): void {
@@ -65,6 +65,88 @@ class AVBK_Company_Payroll {
         if (!update_option($key, $payments, false) && get_option($key) !== $payments) {
             throw new AVBK_Company_Exception('De betaalgegevens konden niet worden opgeslagen.');
         }
+        foreach ($entries as $entry) {
+            if ($entry['kind'] === 'payroll_tax') {
+                self::set_tax_details($company_id, (int) $entry['document_id'], $entry['reference'], $entry['due_date'] ?? null, $entry['amount_cents']);
+            }
+        }
+    }
+
+    /**
+     * Matches a wage-tax payment reference in a bank description: the 16
+     * digits in order, bank spacing allowed, not part of a longer number.
+     */
+    public static function reference_pattern(string $reference): string {
+        return '/(?<!\d)' . implode('[\s.-]*', str_split($reference)) . '(?!\d)/';
+    }
+
+    /**
+     * Records a wage-tax statement's payment reference (and, when known,
+     * deadline and amount), then links it to its bank payment.
+     * A changed reference drops an earlier link.
+     */
+    public static function set_tax_details(int $company_id, int $document_id, string $reference, ?string $due_date = null, ?int $amount_cents = null): void {
+        global $wpdb;
+        AVBK_Companies::company($company_id, 'import');
+        $reference = preg_replace('/[\s.-]+/', '', $reference);
+        if (!preg_match('/^\d{16}$/D', $reference)) {
+            throw new AVBK_Company_Exception('Gebruik het volledige 16-cijferige betalingskenmerk van de belastingopgave.');
+        }
+        $document = AVBK_Company_Documents::document($company_id, $document_id);
+        if (!$document || $document->document_kind !== 'payroll_tax') {
+            throw new AVBK_Company_Exception('Een betalingskenmerk hoort bij een belastingopgave loonheffingen.');
+        }
+        $row = ['payment_reference' => $reference];
+        if ($due_date !== null && $due_date !== '') {
+            $row['due_date'] = $due_date;
+        }
+        if ($amount_cents !== null) {
+            $row['amount_total'] = number_format($amount_cents / 100, 2, '.', '');
+        }
+        if (($document->payment_reference ?? '') !== '' && $document->payment_reference !== $reference) {
+            $row['transaction_id'] = null;
+            $row['paid_at'] = null;
+        }
+        if ($wpdb->update($wpdb->prefix . 'avb_company_documents', $row, ['id' => $document_id, 'company_id' => $company_id]) === false) {
+            throw new AVBK_Company_Exception('Het betalingskenmerk kon niet worden opgeslagen.');
+        }
+        self::link_tax_payments($company_id);
+    }
+
+    /**
+     * Links every wage-tax statement with a payment reference to the one
+     * outgoing bank payment that carries that reference. A statement with
+     * no or several matching payments stays unlinked, and a payment links
+     * to one statement only. Returns how many statements were linked.
+     */
+    public static function link_tax_payments(int $company_id): int {
+        global $wpdb;
+        AVBK_Companies::company($company_id);
+        if (!self::enabled($company_id)) {
+            return 0;
+        }
+        $statements = $wpdb->get_results($wpdb->prepare("SELECT id, payment_reference FROM {$wpdb->prefix}avb_company_documents WHERE company_id = %d AND document_kind = 'payroll_tax' AND transaction_id IS NULL AND payment_reference <> ''", $company_id));
+        if (!$statements) {
+            return 0;
+        }
+        $taken = array_map('intval', $wpdb->get_col($wpdb->prepare("SELECT transaction_id FROM {$wpdb->prefix}avb_company_documents WHERE company_id = %d AND document_kind = 'payroll_tax' AND transaction_id IS NOT NULL", $company_id)));
+        $payments = $wpdb->get_results($wpdb->prepare("SELECT id, transaction_date, description FROM {$wpdb->prefix}avb_company_transactions WHERE company_id = %d AND direction = 'out'", $company_id));
+        $linked = 0;
+        foreach ($statements as $statement) {
+            $pattern = self::reference_pattern($statement->payment_reference);
+            $matches = array_values(array_filter($payments, fn($payment) => !in_array((int) $payment->id, $taken, true) && preg_match($pattern, (string) $payment->description)));
+            if (count($matches) !== 1) {
+                continue;
+            }
+            $payment = $matches[0];
+            $ok = $wpdb->update($wpdb->prefix . 'avb_company_documents', ['transaction_id' => (int) $payment->id, 'paid_at' => $payment->transaction_date . ' 00:00:00'], ['id' => (int) $statement->id, 'company_id' => $company_id]);
+            if ($ok === false) {
+                throw new AVBK_Company_Exception('De betaling kon niet aan de belastingopgave worden gekoppeld.');
+            }
+            $taken[] = (int) $payment->id;
+            $linked++;
+        }
+        return $linked;
     }
 
     public static function payments(int $company_id, int $year): array {

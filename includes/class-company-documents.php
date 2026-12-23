@@ -126,7 +126,12 @@ class AVBK_Company_Documents {
         if (!isset(self::TYPES[$ext]) || self::TYPES[$ext] !== $mime) {
             throw new AVBK_Company_Exception('De e-mailbijlage is geen geldige PDF of afbeelding.');
         }
-        return self::persist($company_id, 0, $reference, $filename, $mime, base64_encode($bytes), hash('sha256', $bytes), true, $kind, $period);
+        $id = self::persist($company_id, 0, $reference, $filename, $mime, base64_encode($bytes), hash('sha256', $bytes), true, $kind, $period);
+        // The collector read the statement's payment reference, so its bank payment can be linked.
+        if ($kind === 'payroll_tax' && !empty($classification['reference'])) {
+            AVBK_Company_Payroll::set_tax_details($company_id, $id, (string) $classification['reference'], $classification['due_date'] ?? null, isset($classification['amount_cents']) ? (int) $classification['amount_cents'] : null);
+        }
+        return $id;
     }
 
     private static function classification(int $company_id, array $classification): array {

@@ -26,7 +26,7 @@ class AVBK_Company_Payroll_Automation {
         AVBK_Companies::company($company_id);
         $rows = $wpdb->get_results($wpdb->prepare("SELECT id, transaction_date, counterparty_iban, description FROM {$wpdb->prefix}avb_company_transactions WHERE company_id = %d AND direction = 'out' AND amount = %s ORDER BY transaction_date DESC", $company_id, number_format($payment['amount_cents'] / 100, 2, '.', '')));
         $reference = $payment['reference'];
-        $pattern = $payment['kind'] === 'payroll_tax' ? '/(?<!\d)' . implode('[\s.-]*', str_split($reference)) . '(?!\d)/' : '/' . preg_quote($reference, '/') . '/iu';
+        $pattern = $payment['kind'] === 'payroll_tax' ? AVBK_Company_Payroll::reference_pattern($reference) : '/' . preg_quote($reference, '/') . '/iu';
         foreach ($rows as $row) {
             if (AVBK_Companies::normalize_iban($row->counterparty_iban) === $payment['iban'] && preg_match($pattern, $row->description)) {
                 return $row;

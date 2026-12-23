@@ -100,6 +100,7 @@ class Company_Test_DB {
         if (str_contains($sql, 'avb_company_documents')) {
             $documents = array_filter($this->documents, function ($doc) use ($sql, $args) {
                 if ($doc->company_id !== $args[0]) return false;
+                if (str_contains($sql, "document_kind = 'payroll_tax'")) return $doc->document_kind === 'payroll_tax' && ($doc->transaction_id ?? null) === null && ($doc->payment_reference ?? '') !== '';
                 if (str_contains($sql, "document_kind = 'invoice'")) {
                     if ($doc->document_kind !== 'invoice') return false;
                     if (str_contains($sql, 'paid_at IS NULL')) return ($doc->due_date ?? null) !== null && ($doc->paid_at ?? null) === null;
@@ -126,8 +127,13 @@ class Company_Test_DB {
         }
         if (str_contains($sql, 'avb_company_journal_lines')) return array_values(array_filter($this->journal_lines, fn($l) => $l->entry_id === $args[0]));
         if (str_contains($sql, 'INNER JOIN')) return array_values(array_filter($this->companies, fn($c) => isset($this->roles[$c->id][$args[0]])));
+        if (str_ends_with($sql, "direction = 'out'")) return array_values(array_filter($this->transactions, fn($t) => $t->company_id === $args[0] && $t->direction === 'out'));
         if (str_contains($sql, "direction = 'out' AND amount")) return array_values(array_filter($this->transactions, fn($t) => $t->company_id === $args[0] && $t->direction === 'out' && number_format((float) $t->amount, 2, '.', '') === $args[1]));
         return array_values(array_filter($this->transactions, fn($t) => $t->company_id === $args[0] && $t->transaction_date >= $args[1] && $t->transaction_date < $args[2]));
+    }
+    public function get_col(array $query): array {
+        [, $args] = $query;
+        return array_values(array_map(fn($doc) => $doc->transaction_id, array_filter($this->documents, fn($doc) => $doc->company_id === $args[0] && $doc->document_kind === 'payroll_tax' && ($doc->transaction_id ?? null) !== null)));
     }
     public function insert(string $table, array $row) {
         if ($this->fail_insert) { $this->fail_insert = false; return false; }
@@ -270,8 +276,8 @@ try {
     $csv_previous = $csv_bank; $csv_previous['Date'] = '20260630';
     fputcsv($handle, $csv_previous, ';', '"', '\\'); fclose($handle);
     $result = AVBK_Companies::import(1, $csv, 'bank.csv', 2026, 3);
-    company_check($result === ['added' => 1, 'duplicates' => 0, 'outside_period' => 1], 'semicolon CSV upload stores selected-quarter rows and reports excluded rows');
-    company_check(AVBK_Companies::import(1, $csv, 'bank.csv', 2026, 3) === ['added' => 0, 'duplicates' => 1, 'outside_period' => 1], 'overlapping longer exports do not duplicate transactions');
+    company_check($result === ['added' => 1, 'duplicates' => 0, 'outside_period' => 1, 'payroll_linked' => 0], 'semicolon CSV upload stores selected-quarter rows and reports excluded rows');
+    company_check(AVBK_Companies::import(1, $csv, 'bank.csv', 2026, 3) === ['added' => 0, 'duplicates' => 1, 'outside_period' => 1, 'payroll_linked' => 0], 'overlapping longer exports do not duplicate transactions');
     company_reject(fn() => AVBK_Companies::import(2, $csv, 'bank.csv', 2026, 3), 'import cannot target an unassigned company');
     $document_id = AVBK_Company_Documents::add(1, $wpdb->transactions[0]->id, 'https://example.test/invoices/TEST-1.pdf');
     company_check(AVBK_Company_Documents::document(1, $document_id)->document_data === null, 'invoice pointer stored without fetching external data');

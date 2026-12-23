@@ -70,6 +70,7 @@ class AVBK_Companies {
             ocr_status VARCHAR(20) NOT NULL DEFAULT '',
             suggested_transaction_id BIGINT UNSIGNED NULL DEFAULT NULL,
             paid_at TIMESTAMP NULL DEFAULT NULL,
+            payment_reference VARCHAR(16) NOT NULL DEFAULT '',
             added_by BIGINT UNSIGNED NOT NULL,
             added_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY  (id),
@@ -143,7 +144,7 @@ class AVBK_Companies {
                 throw new AVBK_Company_Exception('De creditcarddatabase kon niet worden bijgewerkt voor ontbrekende boekingsdatums.');
             }
         }
-        update_option('avbk_company_schema', '8', false);
+        update_option('avbk_company_schema', '9', false);
     }
 
     public static function normalize_iban(string $iban): string {
@@ -336,6 +337,8 @@ class AVBK_Companies {
             $wpdb->query('ROLLBACK');
             throw $e;
         }
-        return ['added' => $added, 'duplicates' => $duplicates, 'outside_period' => count($parsed['rows']) - count($rows)];
+        // New bank lines can be the payments of wage-tax statements already on file.
+        $payroll_linked = AVBK_Company_Payroll::link_tax_payments($company_id);
+        return ['added' => $added, 'duplicates' => $duplicates, 'outside_period' => count($parsed['rows']) - count($rows), 'payroll_linked' => $payroll_linked];
     }
 }

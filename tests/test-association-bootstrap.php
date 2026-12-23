@@ -12,7 +12,7 @@ $GLOBALS['hooks'] = [];
 $GLOBALS['filters'] = [];
 $GLOBALS['shortcodes'] = [];
 $GLOBALS['options'] = [
-    'avbk_company_schema' => '8',
+    'avbk_company_schema' => '9',
     'avbk_db_version'     => '999',
 ];
 
