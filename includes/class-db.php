@@ -5674,6 +5674,33 @@ class AVBK_DB {
     }
 
     /**
+     * Incoming payments from these accounts that are not assigned yet: still
+     * in Te controleren (unmatched or suggested), so not in any balance.
+     * Newest first.
+     *
+     * @param string[] $ibans
+     * @return object[]
+     */
+    public static function get_unassigned_incoming_from_ibans(array $ibans): array {
+        global $wpdb;
+        $ibans = array_values(array_unique(array_filter(array_map('strval', $ibans))));
+        if (!$ibans) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($ibans), '%s'));
+        // $placeholders is a generated run of %s, one per IBAN, filled in by prepare() below; PHPCS can't see that.
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+        return $wpdb->get_results($wpdb->prepare(
+            "SELECT id, transaction_date, amount, counterparty_name, counterparty_iban, description, status, suggested_type
+             FROM {$wpdb->prefix}avb_transactions
+             WHERE direction = 'in' AND status IN ('unmatched', 'suggested') AND counterparty_iban IN ($placeholders)
+             ORDER BY transaction_date DESC, id DESC",
+            $ibans
+        )) ?: [];
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+    }
+
+    /**
      * Parents' accounts first, so a refund goes to whoever paid: accounts
      * of household members who are no child of another household member,
      * the member's own first, then the children's. Newest first within

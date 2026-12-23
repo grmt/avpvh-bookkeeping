@@ -17,6 +17,11 @@ class AVPVH_DB {
     public static function get_member(int $id): ?object { return $GLOBALS['members'][$id] ?? null; }
     public static function get_extended_household(int $id): array { return $GLOBALS['households'][$id] ?? []; }
     public static function get_activity(int $id): ?object { return $id === 7 ? (object) ['year' => 2027] : null; }
+    // Known accounts (Ontvangen, nog niet toegekend): no housemates, no partners.
+    public static function get_manageable_members(int $id): array { return []; }
+    public static function get_relationships(int $id): array { return []; }
+    public static function has_same_address(int $a, int $b): bool { return false; }
+    public static function is_parent_of(int $a, int $b): bool { return false; }
 }
 class AVBK_Household_Test_DB {
     public string $prefix = 'test_';
