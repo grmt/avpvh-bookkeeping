@@ -72,7 +72,7 @@ beide zijn bijgewerkt:
   Docker (webserver-container `scripts-wordpress-pvh-1`).
   Voor een losse bugfix aan één bestand (tussen volledige deploys in) mag
   je nog steeds gericht rsyncen, bijv.
-  `rsync -av includes/class-db.php "$DEPLOY_HOST":$REMOTE_DIR/ --relative` —
+  `rsync -rlt --no-owner --no-group --perms --chmod=D775,F664 --relative includes/class-db.php "$HOST":$REMOTE_DIR/` —
   maar doe daarna op een logisch moment alsnog een volledige archive-deploy,
   anders ontstaat weer drift tussen wat git denkt dat er staat en wat er
   werkelijk staat (zoals ontdekt tijdens deze sessie: 129 bestanden op
