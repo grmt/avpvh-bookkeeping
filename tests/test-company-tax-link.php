@@ -94,6 +94,12 @@ tax_check($db->documents[1]->transaction_id === 31, 'bank spacing inside the ref
 tax_check($db->documents[2]->transaction_id === null, 'a payment of another company or an incoming one does not count');
 tax_check(AVBK_Company_Payroll::link_tax_payments(2) === 0, 'linking again changes nothing');
 
+// Statements without a reference are left alone.
+$db = fresh_db();
+$db->documents = [statement(1)];
+$db->transactions = [payment(40, '2026-07-25', '6809484356601060')];
+tax_check(AVBK_Company_Payroll::link_tax_payments(2) === 0 && $db->documents[0]->transaction_id === null, 'a statement without a reference is not linked');
+
 // Ambiguous or partial matches stay unlinked.
 $db = fresh_db();
 $db->documents = [statement(1, '5809484356601090'), statement(2, '0809484356601100')];

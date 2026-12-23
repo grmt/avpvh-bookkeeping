@@ -38,3 +38,5 @@ foreach ([12 => false, 11 => true] as $user => $can_upload) {
 }
 $GLOBALS['test_user'] = 12;
 company_reject(fn() => AVBK_Company_Report::save(['company_id' => 1, 'year' => 2026, 'quarter' => 3]), 'Accountant cannot save a report directly through the storage service');
+company_check(AVBK_Company_Admin::import_message(['added' => 3, 'duplicates' => 1, 'outside_period' => 2, 'payroll_linked' => 2]) === '3 transacties toegevoegd; 1 al aanwezig. 2 transacties buiten het gekozen kwartaal overgeslagen. 2 loonheffingsbetalingen op betalingskenmerk aan hun belastingopgave gekoppeld. Werk nu het kwartaalwerkblad bij en controleer de BTW per factuur.', 'the import notice counts skipped rows and linked wage-tax payments');
+company_check(AVBK_Company_Admin::import_message(['added' => 0, 'duplicates' => 4, 'outside_period' => 0, 'payroll_linked' => 0]) === '0 transacties toegevoegd; 4 al aanwezig. Werk nu het kwartaalwerkblad bij en controleer de BTW per factuur.', 'the import notice leaves out what did not happen');

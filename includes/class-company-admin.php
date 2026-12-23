@@ -297,6 +297,18 @@ class AVBK_Company_Admin implements AVBK_Component {
         exit;
     }
 
+    /** What a bank import did, for the notice after the upload. */
+    public static function import_message(array $result): string {
+        $message = sprintf('%d transacties toegevoegd; %d al aanwezig. ', $result['added'], $result['duplicates']);
+        if ($result['outside_period']) {
+            $message .= sprintf('%d transacties buiten het gekozen kwartaal overgeslagen. ', $result['outside_period']);
+        }
+        if ($result['payroll_linked']) {
+            $message .= sprintf('%d loonheffingsbetalingen op betalingskenmerk aan hun belastingopgave gekoppeld. ', $result['payroll_linked']);
+        }
+        return $message . 'Werk nu het kwartaalwerkblad bij en controleer de BTW per factuur.';
+    }
+
     public function handle(): void {
         check_admin_referer('avbk_company');
         if (!is_user_logged_in()) {
@@ -470,15 +482,7 @@ class AVBK_Company_Admin implements AVBK_Component {
             } elseif ($operation === 'import') {
                 AVBK_Companies::company($company_id, 'import');
                 [$path, $filename] = $this->uploaded('bank_export', ['csv', 'xlsx']);
-                $result = AVBK_Companies::import($company_id, $path, $filename, $year, $quarter);
-                $message = sprintf('%d transacties toegevoegd; %d al aanwezig. ', $result['added'], $result['duplicates']);
-                if ($result['outside_period']) {
-                    $message .= sprintf('%d transacties buiten het gekozen kwartaal overgeslagen. ', $result['outside_period']);
-                }
-                if ($result['payroll_linked']) {
-                    $message .= sprintf('%d loonheffingsbetalingen op betalingskenmerk aan hun belastingopgave gekoppeld. ', $result['payroll_linked']);
-                }
-                $message .= 'Werk nu het kwartaalwerkblad bij en controleer de BTW per factuur.';
+                $message = self::import_message(AVBK_Companies::import($company_id, $path, $filename, $year, $quarter));
             } elseif ($operation === 'review') {
                 $report = AVBK_Company_Review::save($company_id, $year, $quarter,
                     sanitize_text_field(wp_unslash($_POST['workbook_hash'] ?? '')),
