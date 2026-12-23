@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read salary mail without altering it; import validated PDFs and send scheduled reminders."""
+"""Read salary mail without altering it; import validated PDFs as they arrive and send scheduled reminders."""
 import argparse,base64,calendar,datetime as dt,fcntl,hashlib,imaplib,io,json,os,re,ssl,subprocess,sys
 from decimal import Decimal
 from email import policy
@@ -20,6 +20,26 @@ def normalized(value):return re.sub(r'[^a-z0-9]','',value.lower())
 
 def due(now,settings,state):
     return now.day>=settings['day'] and now.hour>=settings['hour'] and state.get('last_attempt_date')!=str(now.date()) and state.get('completed_month')!=now.strftime('%Y-%m')
+
+def imported(stage):
+    path=stage/'imported.json'
+    return json.loads(path.read_text()) if path.exists() else {'sha256':[],'periods':{}}
+
+def month_imported(stage,now):
+    """Whether this month's payslip and wage-tax statement are already in the books."""
+    return set(imported(stage)['periods'].get(now.strftime('%Y-%m'),[]))=={'payslip','payroll_tax'}
+
+def import_new(config,context,documents,stage):
+    """Import the documents when one of them is new, so its payment QR codes are on the site at once; returns how many were new."""
+    done=imported(stage);new=[d for d in documents if d['sha256'] not in done['sha256']]
+    if not new:return 0
+    if not context['salary']:raise RuntimeError('Approved salary recipient missing')
+    # All documents go along: a period is only prepared with both its payslip and its statement, and known PDFs are matched by hash.
+    worker(config,'import',documents=documents,salary=context['salary'],salary_held=context['salary_held'],baseline_period=context['baseline_period'])
+    done['sha256']=sorted(set(done['sha256'])|{d['sha256'] for d in documents})
+    for d in documents:done['periods'][d['period']]=sorted(set(done['periods'].get(d['period'],[]))|{d['kind']})
+    private_write(stage/'imported.json',json.dumps(done).encode())
+    return len(new)
 
 def parse_document(text,config):
     if normalized(config['employer_name']) not in normalized(text):raise ValueError('Payroll employer mismatch')
@@ -126,19 +146,24 @@ def main():
     context=worker(config,'context');settings=context['settings']
     if not settings.get('enabled'):return
     state_path=stage/'state.json';state=json.loads(state_path.read_text()) if state_path.exists() else {}
-    if args.scheduled and not due(now,settings,state):return
+    # Between reminders a scheduled run only imports new salary documents; the reminder mail waits for its day.
+    reminder=not args.scheduled or due(now,settings,state)
+    if not reminder and month_imported(stage,now):return
     if args.preview_date and not args.dry_run:raise RuntimeError('A simulated date is only allowed in preview mode')
     documents,issues=collect(config,now,stage)
     if args.dry_run:
         preview=worker(config,'preview',date=args.preview_date or str(now.date()));private_write(stage/'reminder-preview.html',preview['html'].encode())
         print(json.dumps({'dry_run':True,'documents_found':len(documents),'issues':issues,'qr_count':preview['qr_count'],'mail_sent':False}));return
+    if not reminder:
+        # Problems are reported by the reminder run, not every hour.
+        if not issues and import_new(config,context,documents,stage):
+            print(json.dumps({'imported_at':now.isoformat(),'documents_found':len(documents)}))
+        return
     if issues:
         status={'last_attempt_date':str(now.date()),'last_check':now.isoformat(),'issues':issues,'mail_status':'needs_review'}
         private_write(state_path,json.dumps(status).encode());worker(config,'status',status=status)
         print(json.dumps(status));return
-    if documents:
-        if not context['salary']:raise RuntimeError('Approved salary recipient missing')
-        worker(config,'import',documents=documents,salary=context['salary'],salary_held=context['salary_held'],baseline_period=context['baseline_period'])
+    import_new(config,context,documents,stage)
     result=worker(config,'send')
     current={d['kind'] for d in documents if d['period']==now.strftime('%Y-%m')}
     status={'last_attempt_date':str(now.date()),'last_check':now.isoformat(),'documents_found':len(documents),'issues':issues,'mail_status':result['status']}

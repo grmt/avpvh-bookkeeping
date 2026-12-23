@@ -45,8 +45,13 @@ beide zijn bijgewerkt:
   --config …/garbo.json --scheduled`; uitvoer in `payroll.log`, de status
   in `~/docker-metrics/jobs/company-payroll.status` en in de optie
   `avbk_payroll_automation_status_<bedrijf>` van company.cimico.com.
-  Het leest de salarismails (alleen-lezen IMAP), zet loonstrook en
-  loonheffing in de bedrijfsboekhouding en mailt de QR-codes. Bij een
+  Het leest de salarismails (alleen-lezen IMAP) en zet loonstrook en
+  loonheffing meteen na binnenkomst in de bedrijfsboekhouding, zodat de
+  QR-codes direct op de salarispagina staan. Welke PDF's al verwerkt
+  zijn staat in `imported.json` in de `state_dir`; zodra die van de
+  lopende maand binnen zijn, leest het de mailbox pas weer op de
+  herinneringsdag. Die dag (instelling: de 27e om 09:00) mailt het de
+  herinnering met QR-codes. Bij een
   wijziging aan het script of aan `bin/company-payroll-requirements.txt`:
   kopieer het script. De server-Python (3.14) heeft geen pip: installeer
   pypdf lokaal (`pip install --require-hashes --only-binary :all: --no-deps --target lib -r bin/company-payroll-requirements.txt`),
