@@ -15,6 +15,48 @@
 
 ## Productieomgeving
 
+Deze plugin draait op **twee servers**. Een release is pas uitgerold als
+beide zijn bijgewerkt:
+
+| Server | SSH | Site | Plugin-map | WP-CLI-service |
+|---|---|---|---|---|
+| avpvh.nl (ook rechtspreker.nl) | `$DEPLOY_HOST` uit `.env.local` | pvh — de vereniging (testserver volgens de gedeelde CLAUDE.md) | `/opt/docker/volumes/html/wp-content-pvh/plugins/avpvh-bookkeeping` | `wpcli-pvh` |
+| cimico.com (Hetzner) | `grmt@cimico.com` | company.cimico.com — bedrijfsboekhouding | `/opt/docker/volumes/html/wp-content-company/plugins/avpvh-bookkeeping` | `wpcli-company` |
+
+- **company.cimico.com is live**: vraag vóór een deploy of wijziging
+  daar. Sinds 2026-12-23 draait daar 1.64.0 (net als op pvh).
+- **Deployen naar company.cimico.com gaat niet met rsync**: de plugin is
+  daar van php-fpm (`82:9182`, 644), dus `grmt` kan er niet in schrijven.
+  Installeer daar de zip: download het `build-artifact` van de CI-run op
+  `main` (`gh run download <id> -n build-artifact`, dat is `git archive`
+  plus `vendor/`), zip het als map `avpvh-bookkeeping/`, kopieer het naar
+  `~` op cimico, maak een back-up in `~/backups/` en draai
+  `docker compose run -T --rm --no-deps -v ~/avpvh-bookkeeping-X.zip:/tmp/avbk.zip:ro wpcli-company wp plugin install /tmp/avbk.zip --force`.
+  De site draait in bedrijfsmodus (zonder `AVPVH_Roles`), dus er is geen
+  `avbk_db_version`, alleen `avbk_company_schema`. De site zit achter SSO
+  (`auth.cimico.com`): test de pagina's met `wp eval-file` die
+  `AVBK_Company_Admin::render()` en `render_payroll()` aanroept.
+- Het rsync-deploy-commando hieronder is voor pvh.
+- **Salarisscript op cimico.com**: `bin/process-company-payroll.py` staat
+  niet in de plugin (`bin/` is `export-ignore`) maar los in
+  `/home/grmt/.local/share/company-payroll/automation/`, met pypdf in
+  `lib/` (`sys.path` wijst daarheen). Cron draait het elk uur via
+  `/opt/docker/scripts/run-job.sh company-payroll 3600 /usr/bin/python3 …
+  --config …/garbo.json --scheduled`; uitvoer in `payroll.log`, de status
+  in `~/docker-metrics/jobs/company-payroll.status` en in de optie
+  `avbk_payroll_automation_status_<bedrijf>` van company.cimico.com.
+  Het leest de salarismails (alleen-lezen IMAP), zet loonstrook en
+  loonheffing in de bedrijfsboekhouding en mailt de QR-codes. Bij een
+  wijziging aan het script of aan `bin/company-payroll-requirements.txt`:
+  kopieer het script. De server-Python (3.14) heeft geen pip: installeer
+  pypdf lokaal (`pip install --require-hashes --only-binary :all: --no-deps --target lib -r bin/company-payroll-requirements.txt`),
+  zet die map als `lib.new` op de server, wissel om (bewaar de oude als
+  `lib.pypdf-<versie>`) en draai `--dry-run`. Dat leest de mails alleen,
+  importeert en mailt niets. Lees `garbo.json` en het mailprofiel niet:
+  daar staan inloggegevens in. Sinds 2026-12-23 staat pypdf 7.4.2 in
+  `lib/`. De melding "Unbalanced target operations" bij een run komt van
+  pypdf en kwam met 6.21.4 ook.
+
 - `DEPLOY_HOST` wordt lokaal geladen uit `.env.local` (bevat `DEPLOY_HOST=avpvh.nl`, wat dezelfde server is als `rechtspreker.nl`). Dit bestand is opgenomen in `.gitignore` zodat het lokaal blijft en nooit op GitHub terechtkomt.
 - **Deployen**: regel: de server krijgt alléén wat nodig is om een lid te
   bedienen — geen tests, geen dev-tooling, geen secrets. Daarom deployen we
@@ -23,24 +65,27 @@
   `bin/`, `docs/`, `*.md`, dotfiles, `composer.json`/`.lock`), **niet** een
   rsync van de working tree:
   ```
-  REMOTE_DIR=/opt/docker/volumes/html/wp-content-pvh/plugins/avpvh-bookkeeping
+  HOST="$DEPLOY_HOST"   # of grmt@cimico.com
+  REMOTE_DIR=/opt/docker/volumes/html/wp-content-pvh/plugins/avpvh-bookkeeping   # of …/wp-content-company/…
   TMP=/tmp/avbk-deploy-$(date +%s)
-  ssh "$DEPLOY_HOST" "mkdir -p $TMP" \
-    && git archive HEAD | ssh "$DEPLOY_HOST" "tar -x -C $TMP" \
-    && ssh "$DEPLOY_HOST" "rsync -a --delete --exclude=vendor --exclude=output $TMP/ $REMOTE_DIR/ && rm -rf $TMP"
+  ssh "$HOST" "mkdir -p $TMP" \
+    && git archive HEAD | ssh "$HOST" "tar -x -C $TMP" \
+    && ssh "$HOST" "rsync -rlt --omit-dir-times --no-owner --no-group --perms --chmod=D775,F664 --delete --exclude=vendor --exclude=output $TMP/ $REMOTE_DIR/ && rm -rf $TMP"
   ```
+  (Niet `rsync -a`: zie de gedeelde CLAUDE.md, php-fpm moet kunnen
+  schrijven wat je uitrolt.)
   `vendor/` en `output/` staan niet in git (zie `.gitignore`) maar zijn wel
   nodig op productie resp. gegenereerd materiaal dat er mag blijven staan —
   vandaar de `--exclude` erop, zodat `--delete` ze met rust laat. Wijzigt
   `vendor/` (composer-afhankelijkheden), sync die dan apart:
-  `rsync -a --delete vendor/ "$DEPLOY_HOST":$REMOTE_DIR/vendor/`.
+  `rsync -rlt --omit-dir-times --no-owner --no-group --perms --chmod=D775,F664 --delete vendor/ "$HOST":$REMOTE_DIR/vendor/`.
   Check vóór elke deploy dat de archive schoon is:
   `git archive HEAD | tar -t | grep -E '\.md$|\.sh$|\.env|^\.|(^|/)test'`
   moet niets teruggeven. Dit is de live WordPress-install, gedraaid in
   Docker (webserver-container `scripts-wordpress-pvh-1`).
   Voor een losse bugfix aan één bestand (tussen volledige deploys in) mag
   je nog steeds gericht rsyncen, bijv.
-  `rsync -av includes/class-db.php "$DEPLOY_HOST":$REMOTE_DIR/ --relative` —
+  `rsync -rlt --no-owner --no-group --perms --chmod=D775,F664 --relative includes/class-db.php "$HOST":$REMOTE_DIR/` —
   maar doe daarna op een logisch moment alsnog een volledige archive-deploy,
   anders ontstaat weer drift tussen wat git denkt dat er staat en wat er
   werkelijk staat (zoals ontdekt tijdens deze sessie: 129 bestanden op
