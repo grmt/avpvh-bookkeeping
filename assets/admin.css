@@ -57,7 +57,165 @@
 }
 
 .avbk-review-row-header {
-    margin-bottom: .25rem;
+    margin-bottom: .5rem;
+}
+.avbk-review-headline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: .25rem .75rem;
+}
+.avbk-review-amount {
+    font-size: 1.35em;
+    font-weight: 600;
+}
+.avbk-review-payer {
+    font-size: 1.1em;
+    font-weight: 600;
+}
+.avbk-review-date {
+    color: #50575e;
+}
+.avbk-review-headline .avbk-badge {
+    margin-left: 0;
+}
+.avbk-review-source {
+    color: #646970;
+    font-size: .85em;
+    overflow-wrap: anywhere;
+}
+.avbk-review-bank {
+    background: #f6f7f7;
+    border-left: 3px solid #c3c4c7;
+    padding: .5rem .75rem;
+    margin: .5rem 0 1rem;
+    color: #3c434a;
+    overflow-wrap: anywhere;
+}
+.avbk-review-label {
+    display: block;
+    font-size: .75em;
+    font-weight: 600;
+    text-transform: uppercase;
+    color: #646970;
+    margin-bottom: .15rem;
+}
+.avbk-review-step {
+    font-size: 1em;
+    margin: .75rem 0 .15rem;
+}
+.avbk-review-help {
+    color: #646970;
+    margin: 0 0 .5rem;
+    max-width: 48em;
+}
+.avbk-review-already-paid {
+    margin: .5rem 0;
+}
+.avbk-detail-fragments {
+    display: block;
+    font-size: .85em;
+    margin-top: .25rem;
+    max-width: 40em;
+}
+.avbk-review-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+}
+.avbk-review-actions .avbk-review-help {
+    margin: 0;
+    font-size: .9em;
+}
+.avbk-review-other {
+    border-top: 1px solid #dcdcde;
+    margin-top: .75rem;
+    padding-top: .5rem;
+}
+.avbk-review-other summary {
+    cursor: pointer;
+    color: #2271b1;
+    padding: .25rem 0;
+}
+.avbk-review-other[open] summary {
+    margin-bottom: .75rem;
+}
+.avbk-review-other .avbk-review-ignore-form {
+    padding: .5rem 0;
+    border-bottom: 1px solid #f0f0f1;
+}
+.avbk-review-other .avbk-review-ignore-form label {
+    font-weight: 600;
+}
+.avbk-review-total-diff.avbk-diff-ok {
+    color: #00a32a;
+    font-weight: 600;
+}
+
+/* Te controleren on a phone: each split row becomes a block with its
+   own labels, and every field takes the full width. */
+@media screen and (max-width: 782px) {
+    .avbk-review-row {
+        padding: .75rem;
+    }
+    .avbk-review-split,
+    .avbk-review-split tbody,
+    .avbk-review-split tr,
+    .avbk-review-split td {
+        display: block;
+        width: 100%;
+    }
+    .avbk-review-split thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+    }
+    .avbk-review-split tr {
+        position: relative;
+        border: 1px solid #dcdcde;
+        border-radius: 4px;
+        padding: .5rem .75rem;
+        margin-bottom: .5rem;
+        box-sizing: border-box;
+    }
+    .avbk-review-split td {
+        padding: .25rem 0;
+    }
+    .avbk-review-split td[data-label]::before {
+        content: attr(data-label);
+        display: block;
+        font-size: .8em;
+        font-weight: 600;
+        color: #50575e;
+    }
+    .avbk-review-split td.avbk-review-remove-cell {
+        position: absolute;
+        top: .25rem;
+        right: .25rem;
+        width: auto;
+    }
+    .avbk-review-split .avbk-member-combo,
+    .avbk-review-split .avbk-activity-select,
+    .avbk-review-split select,
+    .avbk-review-split .avbk-row-description,
+    .avbk-duplicate-combo,
+    .avbk-review-other select,
+    .avbk-review-other input[type="text"] {
+        width: 100% !important;
+        max-width: 100%;
+        margin-right: 0;
+        box-sizing: border-box;
+    }
+    .avbk-review-split .avbk-amount-input {
+        width: 7em;
+    }
+    .avbk-review-actions .button {
+        flex: 1 1 auto;
+        text-align: center;
+    }
 }
 
 .avbk-badge {
@@ -240,6 +398,7 @@
     display: block;
     max-width: 600px;
     margin-top: .3rem;
+    font-weight: normal;
 }
 
 .avbk-detail-estimated {

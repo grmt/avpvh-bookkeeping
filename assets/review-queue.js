@@ -445,16 +445,15 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         if (Math.abs(diff) < 0.005) {
-            diffEl.textContent = '';
+            diffEl.textContent = '✓ helemaal verdeeld';
             diffEl.classList.remove('avbk-diff-mismatch');
+            diffEl.classList.add('avbk-diff-ok');
         } else {
             var diffAbs = Math.abs(diff).toFixed(2).replace('.', ',');
-            var txText = txAmount.toFixed(2).replace('.', ',');
-            var assignedText = total.toFixed(2).replace('.', ',');
             diffEl.textContent = diff > 0
-                ? '— nog € ' + diffAbs + ' van de ontvangen € ' + txText + ' moet worden toegewezen'
-                : '— ontvangen € ' + txText + '; geselecteerde openstaande bijdragen € ' + assignedText
-                    + ' — € ' + diffAbs + ' minder ontvangen';
+                ? '— nog € ' + diffAbs + ' te verdelen'
+                : '— € ' + diffAbs + ' meer gekozen dan er binnenkwam';
+            diffEl.classList.remove('avbk-diff-ok');
             diffEl.classList.add('avbk-diff-mismatch');
         }
     }

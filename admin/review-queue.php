@@ -281,7 +281,10 @@ function avbk_render_review_card(object $tx, array $context): void {
 ?><div class="avbk-review-row" id="tx-<?php echo esc_attr($tx->id); ?>">
             <?php avbk_render_review_header($tx, $suggested_ids, $suggested_types, $draft); ?>
             <?php avbk_render_review_confirm_errors($tx, $confirm_failed_tx_id, $confirm_errors); ?>
-            <p class="description"><?php echo AVBK_Matcher::format_description_html(AVBK_Matcher::strip_name_field($tx->description)); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- format_description_html() esc_html()'s the raw text first (see its own docblock), then only wraps already-safe hardcoded labels in <strong>. ?></p>
+            <div class="avbk-review-bank">
+                <span class="avbk-review-label">Omschrijving bij de bank</span>
+                <?php echo AVBK_Matcher::format_description_html(AVBK_Matcher::strip_name_field($tx->description)); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- format_description_html() esc_html()'s the raw text first (see its own docblock), then only wraps already-safe hardcoded labels in <strong>. ?>
+            </div>
 
             <?php $clean_tx_description = AVBK_Matcher::extract_beneficiary_text($tx->description) ?: $tx->description; ?>
             <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="avbk-review-form" data-tx-amount="<?php echo esc_attr(number_format((float) $tx->amount, 2, '.', '')); ?>" data-tx-description="<?php echo esc_attr($clean_tx_description); ?>">
@@ -289,12 +292,23 @@ function avbk_render_review_card(object $tx, array $context): void {
                 <input type="hidden" name="transaction_id" value="<?php echo esc_attr($tx->id); ?>">
                 <?php avbk_render_review_exact_notice($exact_review, $tx, $draft); ?>
 
+                <h3 class="avbk-review-step">Waar hoort deze betaling bij?</h3>
+                <p class="avbk-review-help">Kies per regel het lid en de post. Het bedrag staat op wat er nog openstaat; samen moeten de regels de hele betaling dekken. Betaalt iemand voor meer posten of personen, voeg dan een regel toe.</p>
+                <?php ob_start(); $already_paid = false; ?>
+                <?php foreach ($rows as $row) : ?>
+                    <?php $already_paid = avbk_render_review_split_row($row, $select_lists) || $already_paid; ?>
+                <?php endforeach; ?>
+                <?php $split_rows_html = (string) ob_get_clean(); ?>
+                <?php if ($already_paid) : ?>
+                    <div class="notice notice-warning inline avbk-review-already-paid">
+                        <p><strong>Deze post is al betaald</strong> via een andere transactie (zie hieronder). Is dit een tweede betaling van hetzelfde? Kies dan onderaan <em>Dubbele betaling</em>. Hoort het geld bij iets anders, kies dan een andere post.</p>
+                    </div>
+                <?php endif; ?>
+
                 <table class="avbk-review-split">
                     <thead><tr><th scope="col">Persoon</th><th scope="col">Activiteit / bestelling</th><th scope="col">Bedrag</th><th scope="col"><span class="screen-reader-text">Acties</span></th></tr></thead>
                     <tbody>
-                    <?php foreach ($rows as $row) : ?>
-                        <?php avbk_render_review_split_row($row, $select_lists); ?>
-                    <?php endforeach; ?>
+                    <?php echo $split_rows_html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- rendered just above by avbk_render_review_split_row(), which escapes its own output. ?>
                     </tbody>
                 </table>
                 <p><button type="button" class="button button-small avbk-add-row">+ voeg regel toe</button></p>
@@ -303,7 +317,7 @@ function avbk_render_review_card(object $tx, array $context): void {
                 <?php avbk_render_review_row_template($select_lists); ?>
 
                 <p class="avbk-review-total">
-                    Totaal ingevuld: <span class="avbk-review-total-sum">&euro; 0,00</span>
+                    Verdeeld: <span class="avbk-review-total-sum">&euro; 0,00</span>
                     van <span class="avbk-review-total-tx">&euro; <?php echo esc_html(number_format((float) $tx->amount, 2, ',', '.')); ?></span>
                     <span class="avbk-review-total-diff"></span>
                 </p>
@@ -312,10 +326,16 @@ function avbk_render_review_card(object $tx, array $context): void {
                     <label class="avbk-donation-email-label"><input type="checkbox" class="avbk-donation-email-toggle"> stuur een mail hierover</label>
                 </p>
 
-                <button type="submit" name="action" value="avbk_save_transaction_draft" class="button">Opslaan</button>
-                <button type="submit" name="action" value="avbk_confirm_transaction" class="button button-primary">Bevestigen</button>
+                <div class="avbk-review-actions">
+                    <button type="submit" name="action" value="avbk_confirm_transaction" class="button button-primary">Bevestigen</button>
+                    <button type="submit" name="action" value="avbk_save_transaction_draft" class="button">Opslaan als concept</button>
+                    <span class="avbk-review-help">Bevestigen verwerkt de betaling. Een concept bewaart je keuze om later af te maken.</span>
+                </div>
             </form>
-            <?php avbk_render_review_secondary_forms($tx, avbk_review_family_duplicates($tx, $suggested_ids, $context)); ?>
+            <details class="avbk-review-other"<?php echo $already_paid ? ' open' : ''; ?>>
+                <summary>Hoort niet bij een bijdrage, dubbel betaald of al teruggestort?</summary>
+                <?php avbk_render_review_secondary_forms($tx, avbk_review_family_duplicates($tx, $suggested_ids, $context)); ?>
+            </details>
         </div>
 <?php
 }
@@ -631,20 +651,25 @@ function avbk_render_review_confirmed_notice(): void {
 /** Date, amount, counterparty, import and draft badge of a transaction. */
 function avbk_render_review_header($tx, $suggested_ids, $suggested_types, $draft): void {
 ?><div class="avbk-review-row-header">
-                <strong><?php echo esc_html(wp_date('D d M Y', strtotime($tx->transaction_date))); ?></strong>
-                &mdash; <strong>&euro; <?php echo esc_html(number_format((float) $tx->amount, 2, ',', '.')); ?></strong>
-                &mdash; <?php echo esc_html($tx->counterparty_name); ?>
-                <?php if ($tx->import_batch_id) : ?>
-                    <span class="description">(import #<?php echo esc_html($tx->import_batch_id); ?><?php echo !empty($tx->import_filename) ? ': ' . esc_html($tx->import_filename) : ''; ?><?php echo $tx->source_row ? ', regel ' . esc_html($tx->source_row) : ''; ?>)</span>
-                <?php elseif ($tx->source_row) : ?><span class="description">(regel <?php echo esc_html($tx->source_row); ?>)</span><?php endif; ?>
-                <?php if (!$suggested_ids && !$suggested_types && $draft === null) : ?><span class="avbk-badge avbk-badge-warn">geen suggestie</span><?php endif; ?>
-                <?php if ($draft !== null) : ?>
-                    <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="display:inline">
-                        <?php wp_nonce_field('avbk_transaction_row'); ?>
-                        <input type="hidden" name="action" value="avbk_clear_transaction_draft">
-                        <input type="hidden" name="transaction_id" value="<?php echo esc_attr($tx->id); ?>">
-                        <button type="submit" class="avbk-badge avbk-badge-draft" title="Klik om het concept te wissen — terug naar de automatische suggestie">concept &times;</button>
-                    </form>
+                <div class="avbk-review-headline">
+                    <span class="avbk-review-amount">&euro; <?php echo esc_html(number_format((float) $tx->amount, 2, ',', '.')); ?></span>
+                    <span class="avbk-review-payer"><?php echo esc_html($tx->counterparty_name !== '' ? $tx->counterparty_name : 'Onbekende betaler'); ?></span>
+                    <span class="avbk-review-date"><?php echo esc_html(wp_date('D d M Y', strtotime($tx->transaction_date))); ?></span>
+                    <?php if (!$suggested_ids && !$suggested_types && $draft === null) : ?><span class="avbk-badge avbk-badge-warn">geen suggestie</span><?php endif; ?>
+                    <?php if ($draft !== null) : ?>
+                        <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="display:inline">
+                            <?php wp_nonce_field('avbk_transaction_row'); ?>
+                            <input type="hidden" name="action" value="avbk_clear_transaction_draft">
+                            <input type="hidden" name="transaction_id" value="<?php echo esc_attr($tx->id); ?>">
+                            <button type="submit" class="avbk-badge avbk-badge-draft" title="Klik om het concept te wissen — terug naar de automatische suggestie">concept &times;</button>
+                        </form>
+                    <?php endif; ?>
+                </div>
+                <?php if ($tx->import_batch_id || $tx->source_row) : ?>
+                    <div class="avbk-review-source">
+                        <?php if ($tx->import_batch_id) : ?>Import #<?php echo esc_html($tx->import_batch_id); ?><?php echo !empty($tx->import_filename) ? ' · ' . esc_html($tx->import_filename) : ''; ?><?php endif; ?>
+                        <?php echo $tx->source_row ? ($tx->import_batch_id ? ' · ' : '') . 'regel ' . esc_html($tx->source_row) : ''; ?>
+                    </div>
                 <?php endif; ?>
             </div>
 <?php
@@ -690,10 +715,11 @@ function avbk_render_review_exact_notice($exact_review, $tx, $draft): void {
 
 /**
  * One split row: member, activity, amount and description.
+ * Returns whether its post is already paid in full by another transaction.
  *
  * @param array<string, mixed> $select_lists $all_members, $recent_activities, $other_activity_type_names.
  */
-function avbk_render_review_split_row(array $row, array $select_lists): void {
+function avbk_render_review_split_row(array $row, array $select_lists): bool {
     ['all_members' => $all_members, 'recent_activities' => $recent_activities, 'other_activity_type_names' => $other_activity_type_names] = $select_lists;
     $d = avbk_row_detail($row);
     $is_matched_activity = (bool) preg_match('/^[af]\d+$/', (string) ($row['activity'] ?? ''));
@@ -701,9 +727,9 @@ function avbk_render_review_split_row(array $row, array $select_lists): void {
     $open_amount = !empty($d['found']) ? (float) $d['share'] : 0.0;
     $row_shortfall = max(0, round($open_amount - $row_amount, 2));
 ?><tr>
-                            <td><?php avbk_member_select('member_id[]', $all_members, (int) $row['member_id']); ?></td>
-                            <td><?php avbk_activity_select('activity[]', $recent_activities, $other_activity_type_names, (string) $row['activity'], (int) ($row['member_id'] ?? 0)); ?></td>
-                            <td>
+                            <td data-label="Persoon"><?php avbk_member_select('member_id[]', $all_members, (int) $row['member_id']); ?></td>
+                            <td data-label="Activiteit / bestelling"><?php avbk_activity_select('activity[]', $recent_activities, $other_activity_type_names, (string) $row['activity'], (int) ($row['member_id'] ?? 0)); ?></td>
+                            <td data-label="Bedrag">
                                 &euro; <input type="text" name="amount[]" class="avbk-amount-input" data-known="<?php echo !empty($d['found']) ? '1' : '0'; ?>" data-open-amount="<?php echo !empty($d['found']) ? esc_attr(number_format($open_amount, 2, '.', '')) : ''; ?>" value="<?php echo esc_attr(number_format($row_amount, 2, ',', '')); ?>" size="6" aria-label="Bedrag voor regel">
                                 <input type="text" name="description[]" class="avbk-row-description" placeholder="Omschrijving (optioneel)" value="<?php echo esc_attr($row['description'] ?? ''); ?>"<?php echo $is_matched_activity ? ' style="display:none"' : ''; ?> aria-label="Omschrijving voor regel">
                                 <span class="avbk-detail-fragments description"><?php echo $d['fragments_html'] ?? ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built entirely from esc_html()'d/esc_url()'d fragments in AVBK_DB::get_member_fee_detail() (see that method's own comment), never raw input. ?></span>
@@ -711,9 +737,10 @@ function avbk_render_review_split_row(array $row, array $select_lists): void {
                                 <span class="avbk-detail-shortfall"><?php echo $row_shortfall > 0.005 ? esc_html('⚠ Gedeeltelijke betaling: € ' . number_format($row_shortfall, 2, ',', '.') . ' blijft voor deze bijdrage open.') : ''; ?></span>
                                 <input type="hidden" name="donation_email[]" class="avbk-donation-email-flag" value="">
                             </td>
-                            <td><button type="button" class="button-link avbk-remove-row" title="Verwijder regel &mdash; het bedrag wordt herverdeeld over de overige regels">&times;</button></td>
+                            <td class="avbk-review-remove-cell"><button type="button" class="button-link avbk-remove-row" title="Verwijder regel &mdash; het bedrag wordt herverdeeld over de overige regels" aria-label="Verwijder regel">&times;</button></td>
                         </tr>
 <?php
+    return !empty($d['found']) && $open_amount <= 0.005 && str_contains((string) ($d['fragments_html'] ?? ''), 'al betaald');
 }
 
 /** The empty split row that review-queue.js clones for "+ voeg regel toe". */
@@ -721,9 +748,9 @@ function avbk_render_review_row_template(array $select_lists): void {
     ['all_members' => $all_members, 'recent_activities' => $recent_activities, 'other_activity_type_names' => $other_activity_type_names] = $select_lists;
 ?><template class="avbk-row-template">
                     <tr>
-                        <td><?php avbk_member_select('member_id[]', $all_members); ?></td>
-                        <td><?php avbk_activity_select('activity[]', $recent_activities, $other_activity_type_names); ?></td>
-                        <td>
+                        <td data-label="Persoon"><?php avbk_member_select('member_id[]', $all_members); ?></td>
+                        <td data-label="Activiteit / bestelling"><?php avbk_activity_select('activity[]', $recent_activities, $other_activity_type_names); ?></td>
+                        <td data-label="Bedrag">
                             &euro; <input type="text" name="amount[]" class="avbk-amount-input" data-known="0" value="" size="6" placeholder="0,00" aria-label="Bedrag voor regel">
                             <input type="text" name="description[]" class="avbk-row-description" placeholder="Omschrijving (optioneel)" value="" aria-label="Omschrijving voor regel">
                             <span class="avbk-detail-fragments description"></span>
@@ -731,7 +758,7 @@ function avbk_render_review_row_template(array $select_lists): void {
                             <span class="avbk-detail-shortfall"></span>
                             <input type="hidden" name="donation_email[]" class="avbk-donation-email-flag" value="">
                         </td>
-                        <td><button type="button" class="button-link avbk-remove-row" title="Verwijder regel &mdash; het bedrag wordt herverdeeld over de overige regels">&times;</button></td>
+                        <td class="avbk-review-remove-cell"><button type="button" class="button-link avbk-remove-row" title="Verwijder regel &mdash; het bedrag wordt herverdeeld over de overige regels" aria-label="Verwijder regel">&times;</button></td>
                     </tr>
                 </template>
 <?php
@@ -768,13 +795,13 @@ function avbk_render_review_secondary_forms($tx, array $family_duplicates = []):
                 <input type="hidden" name="action" value="avbk_ignore_transaction">
                 <input type="hidden" name="transaction_id" value="<?php echo esc_attr($tx->id); ?>">
                 <?php submit_button('Negeren (geen bijdrage)', 'secondary', 'submit', false); ?>
-                <span class="description">Markeert deze overschrijving als "hoort niet bij een bijdrage" &mdash; verdwijnt uit deze lijst, er wordt niets aangemaakt of afgeboekt. Gebruik dit voor bijv. een verkeerd bijgeschreven bedrag of iets dat niets met de vereniging te maken heeft.</span>
+                <span class="description">Voor geld dat niets met een bijdrage te maken heeft, zoals een verkeerd bijgeschreven bedrag. Er wordt niets aangemaakt of afgeboekt.</span>
             </form>
             <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="avbk-review-ignore-form">
                 <?php wp_nonce_field('avbk_mark_transaction_duplicate'); ?>
                 <input type="hidden" name="action" value="avbk_mark_transaction_duplicate">
                 <input type="hidden" name="transaction_id" value="<?php echo esc_attr($tx->id); ?>">
-                <label>Dubbele betaling van:
+                <label>Dubbele betaling van
                     <div class="avbk-duplicate-combo" data-exclude-id="<?php echo esc_attr($tx->id); ?>" data-family="<?php echo esc_attr(implode(',', $family_duplicates)); ?>">
                         <input type="hidden" name="duplicate_of" class="avbk-duplicate-combo-value" value="">
                         <input type="text" class="avbk-duplicate-combo-input" autocomplete="off" placeholder="&mdash; kies de oorspronkelijke transactie &mdash;" value="">
@@ -782,7 +809,7 @@ function avbk_render_review_secondary_forms($tx, array $family_duplicates = []):
                     </div>
                 </label>
                 <?php submit_button('Markeer als dubbele betaling', 'secondary', 'submit', false); ?>
-                <span class="description">Deze betaling verdwijnt uit de controlelijst, maar blijft zichtbaar in Alle transacties als duplicaat.</span>
+                <span class="description">Iemand heeft hetzelfde twee keer betaald. Kies de eerste betaling; deze blijft in Alle transacties staan als duplicaat.</span>
             </form>
             <?php avbk_render_review_returned_form($tx); ?>
 <?php
@@ -804,7 +831,7 @@ function avbk_render_review_returned_form(object $tx): void {
                 <?php wp_nonce_field('avbk_mark_transaction_returned'); ?>
                 <input type="hidden" name="action" value="avbk_mark_transaction_returned">
                 <input type="hidden" name="transaction_id" value="<?php echo esc_attr($tx->id); ?>">
-                <label>Al teruggestort via:
+                <label>Al teruggestort via
                     <select name="outgoing_transaction_id" style="max-width:34em" required>
                         <?php foreach ($candidates as $out) : ?>
                             <option value="<?php echo esc_attr($out->id); ?>"><?php echo esc_html(avbk_review_returned_option_label($out, $incoming_iban)); ?></option>
@@ -813,7 +840,7 @@ function avbk_render_review_returned_form(object $tx): void {
                 </label>
                 <input type="text" name="note" placeholder="Toelichting (optioneel)" style="width:18em" aria-label="Toelichting bij teruggestorte betaling">
                 <?php submit_button('Markeer als teruggestort', 'secondary', 'submit', false); ?>
-                <span class="description">Verwijdert deze betaling uit Te controleren en verantwoordt de gekozen uitgaande betaling als teruggestorte betaling (gaat naar Uitgaven en Tweede controle).</span>
+                <span class="description">Het geld is al teruggeboekt. De gekozen uitgaande betaling wordt verantwoord als terugbetaling (Uitgaven en Tweede controle).</span>
             </form>
 <?php
 }
