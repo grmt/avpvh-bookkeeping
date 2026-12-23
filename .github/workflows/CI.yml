@@ -27,8 +27,20 @@ jobs:
       - name: "Order account-link formatting"
         run: node tests/test-order-email-links.cjs
 
+      # The payroll script reads PDFs with pypdf; install the pinned
+      # version so tests/test_company_payroll_pdf.py runs instead of skipping.
+      - name: "Set up Python"
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: "Install the payroll script's dependencies"
+        run: python -m pip install --require-hashes -r bin/company-payroll-requirements.txt
+
       - name: "Mail and statement extraction tests"
-        run: python3 -m unittest discover -s tests -p 'test_*.py'
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
+        env:
+          AVBK_REQUIRE_PYPDF: "1"
 
   # What a deploy ships: git archive honours export-ignore in .gitattributes
   # (tests, CI files, docs, *.md, dotfiles, composer files), plus the runtime
