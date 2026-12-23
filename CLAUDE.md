@@ -24,7 +24,7 @@ beide zijn bijgewerkt:
 | cimico.com (Hetzner) | `grmt@cimico.com` | company.cimico.com — bedrijfsboekhouding | `/opt/docker/volumes/html/wp-content-company/plugins/avpvh-bookkeeping` | `wpcli-company` |
 
 - **company.cimico.com is live**: vraag vóór een deploy of wijziging
-  daar. Sinds 2026-12-23 draait daar 1.64.0 (net als op pvh).
+  daar. Sinds 2026-12-23 draait daar 1.65.0 (pvh: 1.64.0).
 - **Deployen naar company.cimico.com gaat niet met rsync**: de plugin is
   daar van php-fpm (`82:9182`, 644), dus `grmt` kan er niet in schrijven.
   Installeer daar de zip: download het `build-artifact` van de CI-run op
