@@ -139,10 +139,45 @@ function avbk_render_member_balance_detail(object $member, array $settings): voi
             </table>
             </div>
             </div>
+            <?php avbk_render_member_unassigned_payments($detail_member_id); ?>
             <?php avbk_render_member_balance_actions($shown_total, $available_credit, $detail_member_id); ?>
             <?php require_once AVBK_PLUGIN_DIR . 'admin/member-messages.php'; avbk_render_admin_member_messages($member, array_values(array_filter($shown_items, static fn($item) => (int) $item->member_id === $detail_member_id))); ?>
             <?php avbk_render_member_recent_mails($detail_member_id); ?>
 <?php
+}
+
+/**
+ * Payments from a known account of this member or a housemate that are
+ * still in Te controleren: received, but not in the balance above yet.
+ */
+function avbk_render_member_unassigned_payments(int $member_id): void {
+    $payments = AVBK_DB::get_unassigned_incoming_for_member($member_id);
+    if (!$payments) {
+        return;
+    }
+    $total = array_sum(array_map(static fn($tx) => (float) $tx->amount, $payments));
+    ?>
+            <h3>Ontvangen, nog niet toegekend</h3>
+            <p class="description">Betalingen vanaf een bekende rekening van dit lid of een huisgenoot die nog in Te controleren staan. Ze tellen pas mee in de rekening hierboven als ze zijn toegekend.</p>
+            <table class="widefat striped" style="max-width:1000px">
+                <thead><tr><th scope="col">Datum</th><th scope="col">Bedrag</th><th scope="col">Van</th><th scope="col">Omschrijving</th><th scope="col">Voorstel</th><th scope="col"></th></tr></thead>
+                <tbody>
+                <?php foreach ($payments as $tx) : ?>
+                    <tr>
+                        <td><?php echo esc_html(wp_date('d-m-Y', strtotime((string) $tx->transaction_date))); ?></td>
+                        <td>&euro; <?php echo esc_html(number_format((float) $tx->amount, 2, ',', '.')); ?></td>
+                        <td><?php echo esc_html((string) $tx->counterparty_name); ?></td>
+                        <td><?php echo esc_html((string) $tx->description); ?></td>
+                        <td><?php echo esc_html($tx->status === 'suggested' && $tx->suggested_type !== '' ? str_replace(',', ', ', (string) $tx->suggested_type) : '—'); ?></td>
+                        <td><a href="<?php echo esc_url(add_query_arg(['page' => 'avbk-review', 'show_all_years' => 1], admin_url('admin.php')) . '#tx-' . (int) $tx->id); ?>">Toekennen in Te controleren</a></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+                <?php if (count($payments) > 1) : ?>
+                <tfoot><tr><th scope="row">Totaal</th><td><strong>&euro; <?php echo esc_html(number_format($total, 2, ',', '.')); ?></strong></td><td colspan="4"></td></tr></tfoot>
+                <?php endif; ?>
+            </table>
+    <?php
 }
 
 /** The last mails sent to this member, with a link to all of them in Verzonden mails. */
