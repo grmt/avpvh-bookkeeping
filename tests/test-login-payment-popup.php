@@ -11,6 +11,9 @@ class AVBK_DB {
         return ['balance' => $GLOBALS['balance'], 'items' => []];
     }
     public static function get_last_processed_date(): string { return '2026-01-01'; }
+    public static function get_unassigned_incoming_for_member(int $id): array {
+        return array_map(static fn($amount) => (object) ['amount' => $amount], $GLOBALS['received']);
+    }
 }
 class AVBK_QR {
     public const UNSUPPORTED_BANKS_NOTE = 'De apps van Rabobank, ABN AMRO en Triodos kunnen deze QR-code niet lezen.';
@@ -22,6 +25,7 @@ $meta = [];
 $assets = [];
 $balance_queries = 0;
 $balance = 25.0;
+$received = [];
 function add_action(...$args): void {}
 function current_user_can(string $cap): bool { return $GLOBALS['can_manage'] ?? false; }
 class AVPVH_Roles {
@@ -90,6 +94,18 @@ $options[AVBK_Fee_Popup::ENABLED_OPTION] = 1;
 $balance = 0.0;
 $popup->check_on_login('test-account', new WP_User());
 check_popup('a settled balance clears the queue after opt-in', !$meta);
+
+// Payments received but not processed yet.
+$balance = 25.0;
+$received = [10.0];
+$popup->check_on_login('test-account', new WP_User());
+check_popup('received payments that cover less than what is open: still queued', ($meta[AVBK_Fee_Popup::USER_META] ?? null) === 1);
+check_popup('and still shown', str_contains(rendered_popup($popup), 'id="avbk-fee-popup"'));
+$received = [10.0, 15.0];
+check_popup('received payments that cover what is open: not shown', rendered_popup($popup) === '');
+$popup->check_on_login('test-account', new WP_User());
+check_popup('and not queued at login', !$meta);
+$received = [];
 
 require dirname(__DIR__) . '/includes/class-admin.php';
 $admin = (new ReflectionClass(AVBK_Admin::class))->newInstanceWithoutConstructor();

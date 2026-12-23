@@ -5674,6 +5674,18 @@ class AVBK_DB {
     }
 
     /**
+     * Incoming payments not assigned yet from a known account of this
+     * member or a housemate (get_known_ibans_for_member()): received, but
+     * not in the balance until the treasurer assigns them.
+     *
+     * @return object[]
+     */
+    public static function get_unassigned_incoming_for_member(int $member_id): array {
+        $ibans = array_map(static fn($k) => (string) $k->iban, self::get_known_ibans_for_member($member_id));
+        return self::get_unassigned_incoming_from_ibans($ibans);
+    }
+
+    /**
      * Incoming payments from these accounts that are not assigned yet: still
      * in Te controleren (unmatched or suggested), so not in any balance.
      * Newest first.

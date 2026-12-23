@@ -37,11 +37,21 @@ class AVBK_Fee_Popup implements AVBK_Component {
         // fully settled and shouldn't still nudge a member to pay it (see
         // AVBK_DB::get_member_balance_excluding_closed()'s own docblock).
         $balance = AVBK_DB::get_member_balance_excluding_closed((int) $member->id);
-        if ($balance['balance'] > 0.005) {
+        if ($balance['balance'] > 0.005 && !self::covered_by_received((int) $member->id, (float) $balance['balance'])) {
             update_user_meta($user->ID, self::USER_META, 1);
         } else {
             delete_user_meta($user->ID, self::USER_META);
         }
+    }
+
+    /**
+     * Whether payments already received from a known account, but not
+     * processed yet, cover what is open: then the member has paid and the
+     * popup would only ask them to pay twice.
+     */
+    private static function covered_by_received(int $member_id, float $open): bool {
+        $received = array_sum(array_map(static fn($tx) => (float) $tx->amount, AVBK_DB::get_unassigned_incoming_for_member($member_id)));
+        return $received > 0.005 && $received + 0.005 >= $open;
     }
 
     private function should_show(): ?object {
@@ -77,6 +87,9 @@ class AVBK_Fee_Popup implements AVBK_Component {
         $balance = AVBK_DB::get_member_balance_excluding_closed((int) $member->id);
         if ($balance['balance'] <= 0.005) {
             delete_user_meta(get_current_user_id(), self::USER_META);
+            return;
+        }
+        if (self::covered_by_received((int) $member->id, (float) $balance['balance'])) {
             return;
         }
 

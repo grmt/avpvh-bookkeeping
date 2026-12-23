@@ -26,6 +26,11 @@ class AVPVH_DB {
     public static function get_member(int $id): ?object {
         return $GLOBALS['members'][$id] ?? null;
     }
+    // Known accounts (received, not assigned yet): no housemates, no partners.
+    public static function get_manageable_members(int $id): array { return []; }
+    public static function get_relationships(int $id): array { return []; }
+    public static function has_same_address(int $a, int $b): bool { return false; }
+    public static function is_parent_of(int $a, int $b): bool { return false; }
     public static function get_member_by_email(string $email): ?object {
         foreach ($GLOBALS['members'] as $m) {
             if (strcasecmp($m->email, $email) === 0) return $m;

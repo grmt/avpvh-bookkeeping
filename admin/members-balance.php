@@ -151,8 +151,7 @@ function avbk_render_member_balance_detail(object $member, array $settings): voi
  * still in Te controleren: received, but not in the balance above yet.
  */
 function avbk_render_member_unassigned_payments(int $member_id): void {
-    $ibans = array_map(static fn($k) => (string) $k->iban, AVBK_DB::get_known_ibans_for_member($member_id));
-    $payments = AVBK_DB::get_unassigned_incoming_from_ibans($ibans);
+    $payments = AVBK_DB::get_unassigned_incoming_for_member($member_id);
     if (!$payments) {
         return;
     }
@@ -175,7 +174,7 @@ function avbk_render_member_unassigned_payments(int $member_id): void {
                 <?php endforeach; ?>
                 </tbody>
                 <?php if (count($payments) > 1) : ?>
-                <tfoot><tr><th scope="row">Totaal</th><th>&euro; <?php echo esc_html(number_format($total, 2, ',', '.')); ?></th><th colspan="4"></th></tr></tfoot>
+                <tfoot><tr><th scope="row">Totaal</th><td><strong>&euro; <?php echo esc_html(number_format($total, 2, ',', '.')); ?></strong></td><td colspan="4"></td></tr></tfoot>
                 <?php endif; ?>
             </table>
     <?php

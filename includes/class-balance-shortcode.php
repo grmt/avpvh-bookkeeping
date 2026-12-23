@@ -210,6 +210,7 @@ class AVBK_Balance_Shortcode implements AVBK_Component {
             <?php AVBK_Reimbursements::render_member_notices($own_member, $target_member, $requested_id ? add_query_arg('member_id', $target_id, get_permalink()) : (string) get_permalink()); ?>
             <?php AVBK_Document_Requests::render_member_todos($target_member, $requested_id ? add_query_arg('member_id', $target_id, get_permalink()) : (string) get_permalink()); ?>
             <p class="avbk-balance-processed">Betalingen zijn verwerkt tot en met <?php echo esc_html(wp_date('d-m-Y', strtotime(AVBK_DB::get_last_processed_date()))); ?>.</p>
+            <?php self::render_received_unassigned(AVBK_DB::get_unassigned_incoming_for_member((int) $target_id), $target_id === (int) $own_member->id); ?>
 
             <?php if (!empty($_GET['credit_applied'])) : ?>
                 <p class="avbk-balance-notice">Tegoed verrekend.</p>
@@ -421,6 +422,27 @@ class AVBK_Balance_Shortcode implements AVBK_Component {
         </div>
         <?php
         return ob_get_clean();
+    }
+
+    /**
+     * Payments received from a known account but not processed yet: only
+     * date and amount (the bank's description holds account numbers, and
+     * the suggestion may still change), so nobody pays twice.
+     *
+     * @param object[] $payments AVBK_DB::get_unassigned_incoming_for_member().
+     */
+    public static function render_received_unassigned(array $payments, bool $own): void {
+        if (!$payments) {
+            return;
+        }
+        $parts = array_map(static fn($tx) => '€ ' . number_format((float) $tx->amount, 2, ',', '.') . ' (' . wp_date('d-m-Y', strtotime((string) $tx->transaction_date)) . ')', $payments);
+        $list = count($parts) > 1 ? implode(', ', array_slice($parts, 0, -1)) . ' en ' . end($parts) : $parts[0];
+        $one = count($payments) === 1;
+        ?>
+            <p class="avbk-balance-notice avbk-balance-received"><?php echo esc_html(($own ? 'We hebben ' . $list . ' van je ontvangen. ' : 'Er is ' . $list . ' ontvangen. ')
+                . ($one ? 'Die betaling is' : 'Die betalingen zijn') . ' nog niet verwerkt, dus hieronder staat het bedrag nog open.'
+                . ($own ? ' Je hoeft niet opnieuw te betalen.' : '')); ?></p>
+        <?php
     }
 
     /** The status badge, with the payment date (paid_on_label()) next to it. */
