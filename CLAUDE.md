@@ -25,7 +25,7 @@ uitgerold als ze alle drie zijn bijgewerkt:
 | cimico.com (Hetzner) | `grmt@cimico.com` | company.cimico.com — bedrijfsboekhouding | `/opt/docker/volumes/html/wp-content-company/plugins/avpvh-bookkeeping` | `wpcli-company` |
 
 - **company.cimico.com is live**: vraag vóór een deploy of wijziging
-  daar. Sinds 2026-12-23 draait daar 1.65.0 (pvh: 1.64.0).
+  daar. Sinds 2026-12-24 draait daar 1.66.0 (pvh: 1.64.0).
 - **vp4042 is ook live** (vraag eerst). Op 2026-12-23 stond daar nog
   1.35.2. Er is één administratie (de ING-rekening van de VvE), nog
   zonder banktransacties. De tabellen staan in dezelfde database als pvh,

@@ -35,11 +35,47 @@ $payroll_documents = AVBK_Company_Payroll::documents($company_id, $year);
                 <tr><td><?php echo esc_html(substr($payroll_document->document_period, 0, 7)); ?></td>
                     <td><?php echo esc_html(AVBK_Company_Payroll::KINDS[$payroll_document->document_kind]); ?></td>
                     <td><a href="<?php echo esc_url(wp_nonce_url(add_query_arg(['action' => 'avbk_company_document', 'company_id' => $company_id, 'document_id' => $payroll_document->id], admin_url('admin-post.php')), 'avbk_company_document')); ?>"><?php echo esc_html($payroll_document->filename); ?></a></td>
-                    <td><?php echo esc_html($payroll_document->source_reference); ?></td></tr>
+                    <td><?php echo esc_html($payroll_document->source_reference); ?>
+                        <?php if ($payroll_document->document_kind === 'payroll_tax') { avbk_render_company_tax_payment($payroll_document, $company_id, $form_start); } ?></td></tr>
             <?php endforeach; ?></tbody>
         </table></div>
     <?php endif; ?>
-    <p>Een belastingopgave is geen bewijs van betaling. Controleer de betaling van loonheffingen met de banktransacties van de betreffende maand.</p>
+    <p>Een belastingopgave is geen bewijs van betaling. Na elke bankimport wordt de betaling met hetzelfde betalingskenmerk aan de opgave gekoppeld.</p>
 </section>
 <?php
+}
+
+/**
+ * A wage-tax statement's payment: its reference, deadline and amount, and
+ * the bank payment carrying that reference, or a field to enter it.
+ */
+function avbk_render_company_tax_payment(object $statement, int $company_id, \Closure $form_start): void {
+    $reference = (string) ($statement->payment_reference ?? '');
+    if ($reference === '') {
+        if (AVBK_Companies::can($company_id, 'import')) {
+            $form_start('payroll_tax_reference', false, 'avbk-payroll-tax-reference'); ?>
+                <input type="hidden" name="document_id" value="<?php echo esc_attr($statement->id); ?>">
+                <label>Betalingskenmerk <input name="payment_reference" inputmode="numeric" pattern="[0-9 .\-]{16,24}" maxlength="24" required></label>
+                <button type="submit" class="button">Opslaan en koppelen</button>
+            </form>
+        <?php } else { ?>
+            <p class="avbk-payroll-tax-payment">Betalingskenmerk nog niet vastgelegd.</p>
+        <?php }
+        return;
+    }
+    $details = ['Kenmerk ' . $reference];
+    if (!empty($statement->amount_total)) {
+        $details[] = '€ ' . number_format((float) $statement->amount_total, 2, ',', '.');
+    }
+    if (!empty($statement->due_date)) {
+        $details[] = 'uiterlijk ' . wp_date('d-m-Y', strtotime($statement->due_date));
+    }
+    if (!empty($statement->transaction_id)) {
+        $paid = substr((string) $statement->paid_at, 0, 10);
+        $late = !empty($statement->due_date) && $paid > $statement->due_date;
+        $status = 'Betaald op ' . wp_date('d-m-Y', strtotime($paid)) . ($late ? ', na de uiterste datum' : '');
+    } else {
+        $status = 'Nog geen bankbetaling met dit kenmerk';
+    }
+    ?><p class="avbk-payroll-tax-payment"><?php echo esc_html(implode(' · ', $details)); ?><br><strong><?php echo esc_html($status); ?></strong></p><?php
 }
