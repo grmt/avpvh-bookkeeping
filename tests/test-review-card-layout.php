@@ -89,6 +89,11 @@ check(str_contains($html, 'Deze post is al betaald') && str_contains($html, '<em
 check(str_contains($html, '<details class="avbk-review-other" open>'), 'and opens the other handling');
 check(strpos($html, 'Bevestigen</button>') < strpos($html, 'Opslaan als concept</button>'), 'Bevestigen first, then the concept');
 check(str_contains($html, 'Verdeeld: <span class="avbk-review-total-sum">'), 'The total reads Verdeeld');
+$amount_at = strpos($html, 'name="amount[]"');
+$balance_link_at = strpos($html, 'avbk-detail-member-balance-link', $amount_at);
+check($balance_link_at !== false && $balance_link_at < strpos($html, 'avbk-detail-fragments', $amount_at), '"bedrag bewerken" sits right behind the amount');
+check(strpos($html, 'avbk-detail-member-balance-link') > strpos($html, 'data-label="Bedrag"'), 'and not next to the member');
+check(str_contains($html, 'page=avbk-members&member_id=4" target="_blank" class="avbk-detail-member-balance-link">bedrag bewerken</a>'), 'linking to the member\'s balance');
 
 // A post with something still open.
 AVBK_DB::$draft = [['member_id' => 4, 'activity' => 'a9', 'amount' => 80.0, 'description' => '']];
