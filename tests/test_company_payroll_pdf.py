@@ -75,8 +75,9 @@ class PayrollPdf(unittest.TestCase):
         self.assertEqual(payroll.parse_document(text, CONFIG)['amount_cents'], 85635)
 
     def test_too_many_pages_refused(self):
+        eleven_pages = pdf([['pagina']] * 11)
         with self.assertRaisesRegex(ValueError, 'Oversized'):
-            payroll.extract(pdf([['pagina']] * 11))
+            payroll.extract(eleven_pages)
 
     def test_not_a_pdf_refused(self):
         with self.assertRaises(Exception):
