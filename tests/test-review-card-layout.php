@@ -130,5 +130,9 @@ $fits = $exact(62.0, 62.0, ['Post #7 is al volledig betaald.'], []);
 check(str_contains($fits, 'Het bedrag klopt precies met wat er op deze posten openstaat (€ 62,00).'), 'Fits: says so');
 check(str_contains($fits, '<li>Post #7 is al volledig betaald.</li>') && str_contains($fits, 'zoals je ze als concept hebt opgeslagen'), 'with warnings as a list, and the concept');
 
+// The source line on its own.
+check(avbk_review_source_line((object) ['import_batch_id' => 0, 'source_row' => 9]) === 'regel 9', 'Source: only a line');
+check(avbk_review_source_line((object) ['import_batch_id' => 3, 'import_filename' => '', 'source_row' => 0]) === 'Import #3', 'Source: only an import');
+
 echo $failures === 0 ? "\nAll checks passed.\n" : "\n$failures check(s) failed.\n";
 exit($failures === 0 ? 0 : 1);

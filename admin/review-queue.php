@@ -653,12 +653,27 @@ function avbk_render_review_confirmed_notice(): void {
 <?php
 }
 
+/** Where a transaction came from: "Import #28 · file.csv · regel 6", or '' when unknown. */
+function avbk_review_source_line(object $tx): string {
+    $parts = [];
+    if ($tx->import_batch_id) {
+        $parts[] = 'Import #' . (int) $tx->import_batch_id;
+        if (!empty($tx->import_filename)) {
+            $parts[] = (string) $tx->import_filename;
+        }
+    }
+    if ($tx->source_row) {
+        $parts[] = 'regel ' . (int) $tx->source_row;
+    }
+    return implode(' · ', $parts);
+}
+
 /** Date, amount, counterparty, import and draft badge of a transaction. */
 function avbk_render_review_header($tx, $suggested_ids, $suggested_types, $draft): void {
 ?><div class="avbk-review-row-header">
                 <div class="avbk-review-headline">
                     <span class="avbk-review-amount">&euro; <?php echo esc_html(number_format((float) $tx->amount, 2, ',', '.')); ?></span>
-                    <span class="avbk-review-payer"><?php echo esc_html($tx->counterparty_name !== '' ? $tx->counterparty_name : 'Onbekende betaler'); ?></span>
+                    <span class="avbk-review-payer"><?php echo esc_html((string) $tx->counterparty_name ?: 'Onbekende betaler'); ?></span>
                     <span class="avbk-review-date"><?php echo esc_html(wp_date('D d M Y', strtotime($tx->transaction_date))); ?></span>
                     <?php if (!$suggested_ids && !$suggested_types && $draft === null) : ?><span class="avbk-badge avbk-badge-warn">geen suggestie</span><?php endif; ?>
                     <?php if ($draft !== null) : ?>
@@ -670,11 +685,9 @@ function avbk_render_review_header($tx, $suggested_ids, $suggested_types, $draft
                         </form>
                     <?php endif; ?>
                 </div>
-                <?php if ($tx->import_batch_id || $tx->source_row) : ?>
-                    <div class="avbk-review-source">
-                        <?php if ($tx->import_batch_id) : ?>Import #<?php echo esc_html($tx->import_batch_id); ?><?php echo !empty($tx->import_filename) ? ' · ' . esc_html($tx->import_filename) : ''; ?><?php endif; ?>
-                        <?php echo $tx->source_row ? ($tx->import_batch_id ? ' · ' : '') . 'regel ' . esc_html($tx->source_row) : ''; ?>
-                    </div>
+                <?php $source = avbk_review_source_line($tx); ?>
+                <?php if ($source !== '') : ?>
+                    <div class="avbk-review-source"><?php echo esc_html($source); ?></div>
                 <?php endif; ?>
             </div>
 <?php

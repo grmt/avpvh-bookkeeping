@@ -272,9 +272,9 @@ document.addEventListener('DOMContentLoaded', function () {
         // They come under their own heading; one of the same amount as
         // this payment says so, since that is most likely the original.
         var family = (wrapper.dataset.family || '').split(',').filter(Boolean);
-        var txAmount = parseFloat(wrapper.dataset.amount || '');
+        var txAmount = Number.parseFloat(wrapper.dataset.amount || '');
         var sameAmount = function (c) {
-            return !isNaN(txAmount) && c.amount !== undefined && Math.abs(parseFloat(c.amount) - txAmount) < 0.005;
+            return !Number.isNaN(txAmount) && c.amount !== undefined && Math.abs(Number.parseFloat(c.amount) - txAmount) < 0.005;
         };
         var candidates = family.map(function (id) {
             var c = cfg.duplicateCandidates.filter(function (x) { return String(x.id) === id; })[0];
