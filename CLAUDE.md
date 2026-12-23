@@ -24,9 +24,19 @@ beide zijn bijgewerkt:
 | cimico.com (Hetzner) | `grmt@cimico.com` | company.cimico.com — bedrijfsboekhouding | `/opt/docker/volumes/html/wp-content-company/plugins/avpvh-bookkeeping` | `wpcli-company` |
 
 - **company.cimico.com is live**: vraag vóór een deploy of wijziging
-  daar. Op 2026-12-23 stond daar nog 1.54.4 (pvh: 1.64.0).
-- Het deploy-commando hieronder werkt voor beide; zet per server `HOST`
-  en `REMOTE_DIR`.
+  daar. Sinds 2026-12-23 draait daar 1.64.0 (net als op pvh).
+- **Deployen naar company.cimico.com gaat niet met rsync**: de plugin is
+  daar van php-fpm (`82:9182`, 644), dus `grmt` kan er niet in schrijven.
+  Installeer daar de zip: download het `build-artifact` van de CI-run op
+  `main` (`gh run download <id> -n build-artifact`, dat is `git archive`
+  plus `vendor/`), zip het als map `avpvh-bookkeeping/`, kopieer het naar
+  `~` op cimico, maak een back-up in `~/backups/` en draai
+  `docker compose run -T --rm --no-deps -v ~/avpvh-bookkeeping-X.zip:/tmp/avbk.zip:ro wpcli-company wp plugin install /tmp/avbk.zip --force`.
+  De site draait in bedrijfsmodus (zonder `AVPVH_Roles`), dus er is geen
+  `avbk_db_version`, alleen `avbk_company_schema`. De site zit achter SSO
+  (`auth.cimico.com`): test de pagina's met `wp eval-file` die
+  `AVBK_Company_Admin::render()` en `render_payroll()` aanroept.
+- Het rsync-deploy-commando hieronder is voor pvh.
 - **Salarisscript op cimico.com**: `bin/process-company-payroll.py` staat
   niet in de plugin (`bin/` is `export-ignore`) maar los in
   `/home/grmt/.local/share/company-payroll/automation/`, met pypdf in
@@ -38,11 +48,14 @@ beide zijn bijgewerkt:
   Het leest de salarismails (alleen-lezen IMAP), zet loonstrook en
   loonheffing in de bedrijfsboekhouding en mailt de QR-codes. Bij een
   wijziging aan het script of aan `bin/company-payroll-requirements.txt`:
-  kopieer het script en installeer pypdf in `lib/`
-  (`pip install --require-hashes --only-binary :all: --target lib -r …`),
-  en probeer eerst `--dry-run`. Lees `garbo.json` en het mailprofiel
-  niet: daar staan inloggegevens in. Op 2026-12-23 stond in `lib/` nog
-  pypdf 6.21.4, terwijl de repo 7.4.2 vastlegt.
+  kopieer het script. De server-Python (3.14) heeft geen pip: installeer
+  pypdf lokaal (`pip install --require-hashes --only-binary :all: --no-deps --target lib -r bin/company-payroll-requirements.txt`),
+  zet die map als `lib.new` op de server, wissel om (bewaar de oude als
+  `lib.pypdf-<versie>`) en draai `--dry-run`. Dat leest de mails alleen,
+  importeert en mailt niets. Lees `garbo.json` en het mailprofiel niet:
+  daar staan inloggegevens in. Sinds 2026-12-23 staat pypdf 7.4.2 in
+  `lib/`. De melding "Unbalanced target operations" bij een run komt van
+  pypdf en kwam met 6.21.4 ook.
 
 - `DEPLOY_HOST` wordt lokaal geladen uit `.env.local` (bevat `DEPLOY_HOST=avpvh.nl`, wat dezelfde server is als `rechtspreker.nl`). Dit bestand is opgenomen in `.gitignore` zodat het lokaal blijft en nooit op GitHub terechtkomt.
 - **Deployen**: regel: de server krijgt alléén wat nodig is om een lid te
