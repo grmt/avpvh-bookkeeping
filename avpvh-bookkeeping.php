@@ -3,7 +3,7 @@
  * Plugin Name: AV-PvH Bookkeeping
  * Plugin URI:  https://github.com/grmt/avpvh-bookkeeping
  * Description: Membership fee and camp contribution bookkeeping for AV Philips van Horne: imports bank exports, matches payments to members, and shows balances via a QR popup and the profile page.
- * Version:           1.65.0
+ * Version:           1.66.0
  * Author:      grmt
  * Author URI:  https://github.com/grmt/avpvh-bookkeeping
  * Text Domain: avpvh-bookkeeping
@@ -88,7 +88,7 @@ add_action('plugins_loaded', function () {
     require_once AVBK_PLUGIN_DIR . 'includes/class-company-card-groups.php';
     require_once AVBK_PLUGIN_DIR . 'includes/class-company-ledger.php';
     require_once AVBK_PLUGIN_DIR . 'includes/class-company-admin.php';
-    if (get_option('avbk_company_schema') !== '8') {
+    if (get_option('avbk_company_schema') !== '9') {
         AVBK_Companies::install();
     }
     // The company portal also runs without avpvh-members.
