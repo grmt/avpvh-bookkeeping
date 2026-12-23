@@ -65,6 +65,11 @@ class AVBK_Company_Payroll {
         if (!update_option($key, $payments, false) && get_option($key) !== $payments) {
             throw new AVBK_Company_Exception('De betaalgegevens konden niet worden opgeslagen.');
         }
+        self::store_tax_details($company_id, $entries);
+    }
+
+    /** A prepared wage-tax payment carries its statement's reference, deadline and amount. */
+    private static function store_tax_details(int $company_id, array $entries): void {
         foreach ($entries as $entry) {
             if ($entry['kind'] === 'payroll_tax') {
                 self::set_tax_details($company_id, (int) $entry['document_id'], $entry['reference'], $entry['due_date'] ?? null, $entry['amount_cents']);
