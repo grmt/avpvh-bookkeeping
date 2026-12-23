@@ -771,6 +771,10 @@ try {
     $payload = AVBK_Company_Payroll::payload($prepared[0]);
     company_check(str_contains($payload, "\nEUR43.00\n") && str_contains($payload, "\n0123456789012345\n"), 'tax QR preserves the exact amount and leading zero in the payment reference');
     company_check(AVBK_Company_Payroll::payload($prepared[1]) === null, 'salary held for reconciliation cannot produce a duplicate-payment QR');
+    company_check(AVBK_Company_Documents::document(1, $payroll_tax_id)->payment_reference === '0123456789012345', 'a prepared tax payment records the reference on its statement');
+    $tax_nov_id = AVBK_Company_Documents::import_mail(1, 'November wage tax statement', 'payroll-tax-11.pdf', base64_encode("%PDF-1.4\n% Synthetic payroll document C\n%%EOF\n"), ['kind' => 'payroll_tax', 'period' => '2026-11', 'reference' => '1111 2222 3333 4444', 'due_date' => '2026-12-31', 'amount_cents' => 4300]);
+    $tax_nov = AVBK_Company_Documents::document(1, $tax_nov_id);
+    company_check($tax_nov->payment_reference === '1111222233334444' && $tax_nov->due_date === '2026-12-31' && $tax_nov->amount_total === '43.00', 'the mail collector stores the reference, deadline and amount it read');
     foreach (['iban' => 'NL00ABNA0417164300', 'reference' => '012345678901234', 'amount_cents' => 0, 'name' => "Receiver\nInjected", 'document_id' => $payslip_id] as $field => $bad) {
         $invalid = $qr_entries; $invalid[0][$field] = $bad;
         company_reject(fn() => AVBK_Company_Payroll::save_payments(1, '2026-10', $invalid), 'QR preparation rejects invalid payment ' . $field);

@@ -17,6 +17,15 @@ $notice = $GLOBALS['security_notices']['avbk_company_notice_12'] ?? [];
 company_check(($notice['error'] ?? false) && ($notice['message'] ?? '') === 'Geen toegang tot deze administratie.', 'Accountant workbook upload is rejected before reading or saving a report');
 company_check(AVBK_Companies::can(1, 'export'), 'Accountant retains access to existing workbook downloads');
 
+$GLOBALS['test_user'] = 11; // Bookkeeper in company 1: records a wage-tax payment reference.
+$_POST = ['operation' => 'payroll_tax_reference', 'company_id' => 1, 'book_year' => 2026, 'quarter' => 3, 'document_id' => $tax_nov_id, 'payment_reference' => '1111 2222 3333 4445'];
+try { (new AVBK_Company_Admin())->handle(); }
+catch (RuntimeException $e) { if ($e->getMessage() !== 'redirect') throw $e; }
+$notice = $GLOBALS['security_notices']['avbk_company_notice_11'] ?? [];
+company_check(!($notice['error'] ?? true) && ($notice['message'] ?? '') === 'Betalingskenmerk opgeslagen.', 'the payroll page records a wage-tax payment reference');
+company_check(AVBK_Company_Documents::document(1, $tax_nov_id)->payment_reference === '1111222233334445', 'the recorded reference replaces the earlier one');
+$GLOBALS['test_user'] = 12;
+
 require_once AVBK_PLUGIN_DIR . 'admin/companies.php';
 function disabled($disabled): void { if ($disabled) echo 'disabled'; }
 foreach ([12 => false, 11 => true] as $user => $can_upload) {

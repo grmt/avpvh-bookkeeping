@@ -30,6 +30,7 @@ class Tax_Link_DB {
     public string $prefix = 'wp_';
     public array $documents = [];
     public array $transactions = [];
+    public bool $fail_update = false;
     public function prepare(string $sql, ...$args): array { return [$sql, $args]; }
     public function get_results(array $query): array {
         [$sql, $args] = $query;
@@ -43,6 +44,7 @@ class Tax_Link_DB {
         return array_values(array_map(fn($d) => $d->transaction_id, array_filter($this->documents, fn($d) => $d->company_id === $args[0] && $d->document_kind === 'payroll_tax' && $d->transaction_id !== null)));
     }
     public function update(string $table, array $row, array $where) {
+        if ($this->fail_update) return false;
         foreach ($this->documents as $doc) {
             if ($doc->id === $where['id'] && $doc->company_id === $where['company_id']) {
                 foreach ($row as $key => $value) $doc->$key = $value;
@@ -131,6 +133,11 @@ tax_check($statement->transaction_id === 95 && $statement->due_date === '2026-06
 tax_reject(fn() => AVBK_Company_Payroll::set_tax_details(2, 1, '180948435660105'), 'a reference needs all 16 digits');
 tax_reject(fn() => AVBK_Company_Payroll::set_tax_details(2, 2, '1809484356601050'), 'a payslip has no payment reference');
 tax_reject(fn() => AVBK_Company_Payroll::set_tax_details(2, 9, '1809484356601050'), 'an unknown document is refused');
+$db->fail_update = true;
+tax_reject(fn() => AVBK_Company_Payroll::set_tax_details(2, 1, '1809484356601052'), 'a failed save of the reference is reported');
+$db->documents[0]->transaction_id = null;
+tax_reject(fn() => AVBK_Company_Payroll::link_tax_payments(2), 'a failed save of the link is reported');
+$db->fail_update = false;
 $GLOBALS['can_import'] = false;
 tax_reject(fn() => AVBK_Company_Payroll::set_tax_details(2, 1, '1809484356601050'), 'a user who cannot import cannot record a reference');
 $GLOBALS['can_import'] = true;
