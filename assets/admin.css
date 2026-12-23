@@ -109,6 +109,10 @@
     margin: 0 0 .5rem;
     max-width: 48em;
 }
+.avbk-review-exact-warnings {
+    list-style: disc;
+    margin: 0 0 .5rem 1.5em;
+}
 .avbk-review-already-paid {
     margin: .5rem 0;
 }

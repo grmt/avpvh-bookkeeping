@@ -697,24 +697,35 @@ function avbk_render_review_confirm_errors($tx, $confirm_failed_tx_id, $confirm_
 <?php
 }
 
-/** Notice for a payment with an exact payment reference. */
+/** Notice for a payment with an exact payment reference: what was recognised, whether the amount fits, and what to do if not. */
 function avbk_render_review_exact_notice($exact_review, $tx, $draft): void {
-    if ($exact_review['ids']) :
-                    $reference_difference = round((float) $tx->amount - $exact_review['remaining'], 2);
-                    ?>
-                    <div class="notice notice-warning inline">
-                        <p><strong>Exact betalingskenmerk herkend.</strong>
-                            De genoemde personen en bestaande posten blijven behouden; er wordt niet opnieuw op namen of activiteitwoorden gegokt.
-                            Nog open op deze posten: &euro; <?php echo esc_html(number_format($exact_review['remaining'], 2, ',', '.')); ?>.
-                            <?php if (abs($reference_difference) > 0.005) : ?>
-                                <?php echo $reference_difference > 0 ? 'Meer ontvangen dan hier nog openstaat:' : 'Minder ontvangen dan hier nog openstaat:'; ?>
-                                &euro; <?php echo esc_html(number_format(abs($reference_difference), 2, ',', '.')); ?>. Controleer de verdeling en eerdere betalingen.
-                            <?php endif; ?>
-                            <?php if ($draft !== null) : ?>Je opgeslagen concept is behouden.<?php endif; ?>
-                        </p>
-                        <?php foreach ($exact_review['warnings'] as $warning) : ?><p><?php echo esc_html($warning); ?></p><?php endforeach; ?>
+    if (!$exact_review['ids']) {
+        return;
+    }
+    $received = (float) $tx->amount;
+    $open = (float) $exact_review['remaining'];
+    $difference = round($received - $open, 2);
+    $euro = static fn(float $amount): string => '€ ' . number_format(abs($amount), 2, ',', '.');
+    if (abs($difference) <= 0.005) {
+        $fit = 'Het bedrag klopt precies met wat er op deze posten openstaat (' . $euro($open) . ').';
+        $todo = '';
+    } elseif ($difference < 0) {
+        $fit = 'Er kwam ' . $euro($received) . ' binnen, maar op deze posten staat ' . $euro($open) . ' open: ' . $euro($difference) . ' te weinig.';
+        $todo = 'Verlaag het bedrag bij de post die nog niet (helemaal) betaald is; wat overblijft, blijft gewoon openstaan. Kijk eerst of er al een andere betaling voor deze posten is.';
+    } else {
+        $fit = 'Er kwam ' . $euro($received) . ' binnen, ' . $euro($difference) . ' meer dan er op deze posten openstaat (' . $euro($open) . ').';
+        $todo = 'Hoort het verschil bij iets anders, voeg dan een regel toe. Anders kun je de rest als schenking markeren.';
+    }
+    ?>
+                    <div class="notice notice-warning inline avbk-review-exact">
+                        <p><strong>Betaald met het kenmerk van een betaalverzoek.</strong> Hieronder staan daarom precies de posten uit dat verzoek<?php echo $draft !== null ? ', zoals je ze als concept hebt opgeslagen' : ''; ?>.</p>
+                        <p><?php echo esc_html($fit); ?><?php echo $todo !== '' ? ' ' . esc_html($todo) : ''; ?></p>
+                        <?php if ($exact_review['warnings']) : ?>
+                            <ul class="avbk-review-exact-warnings">
+                                <?php foreach ($exact_review['warnings'] as $warning) : ?><li><?php echo esc_html($warning); ?></li><?php endforeach; ?>
+                            </ul>
+                        <?php endif; ?>
                     </div>
-                <?php endif; ?>
 <?php
 }
 

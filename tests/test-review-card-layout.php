@@ -111,5 +111,24 @@ $tx->source_row = 0;
 $html = card($tx);
 check(str_contains($html, 'avbk-review-payer">Onbekende betaler') && !str_contains($html, 'avbk-review-source'), 'No name: says so; no import: no source line');
 
+// The notice for a payment with an exact reference.
+$exact = static function (float $received, float $open, array $warnings = [], ?array $draft = null): string {
+    ob_start();
+    avbk_render_review_exact_notice(['ids' => [7], 'remaining' => $open, 'warnings' => $warnings], (object) ['amount' => $received], $draft);
+    return (string) ob_get_clean();
+};
+ob_start();
+avbk_render_review_exact_notice(['ids' => [], 'remaining' => 0.0, 'warnings' => []], (object) ['amount' => 5.0], null);
+check(ob_get_clean() === '', 'No reference: no notice');
+$less = $exact(42.0, 62.0);
+check(str_contains($less, 'Betaald met het kenmerk van een betaalverzoek.') && str_contains($less, 'precies de posten uit dat verzoek.'), 'Says what was recognised');
+check(str_contains($less, 'Er kwam € 42,00 binnen, maar op deze posten staat € 62,00 open: € 20,00 te weinig.'), 'Too little: how much');
+check(str_contains($less, 'Verlaag het bedrag bij de post die nog niet (helemaal) betaald is'), 'and what to do');
+$more = $exact(70.0, 62.0);
+check(str_contains($more, 'Er kwam € 70,00 binnen, € 8,00 meer dan er op deze posten openstaat (€ 62,00).') && str_contains($more, 'als schenking markeren'), 'Too much: how much, and what to do');
+$fits = $exact(62.0, 62.0, ['Post #7 is al volledig betaald.'], []);
+check(str_contains($fits, 'Het bedrag klopt precies met wat er op deze posten openstaat (€ 62,00).'), 'Fits: says so');
+check(str_contains($fits, '<li>Post #7 is al volledig betaald.</li>') && str_contains($fits, 'zoals je ze als concept hebt opgeslagen'), 'with warnings as a list, and the concept');
+
 echo $failures === 0 ? "\nAll checks passed.\n" : "\n$failures check(s) failed.\n";
 exit($failures === 0 ? 0 : 1);
