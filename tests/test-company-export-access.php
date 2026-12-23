@@ -4,6 +4,7 @@ require __DIR__ . '/test-companies.php';
 function check_admin_referer($action): void {}
 function is_user_logged_in(): bool { return get_current_user_id() > 0; }
 function wp_unslash($value) { return $value; }
+function sanitize_text_field($value): string { return trim(strip_tags((string) $value)); }
 function sanitize_key($value): string { return strtolower(preg_replace('/[^a-z0-9_-]/i', '', $value)); }
 function esc_url_raw($url): string { return $url; }
 function wp_validate_redirect($url, $fallback): string { return $url ?: $fallback; }
