@@ -45,3 +45,44 @@ describe('member links', () => {
         }
     });
 });
+
+/** One review form for a payment of `txAmount`, with one split row of `amount`. */
+function loadTotal(txAmount, amount) {
+    document.body.innerHTML = `
+        <script type="application/json" id="avbk-review-config">${JSON.stringify({ ajaxUrl: '/wp-admin/admin-ajax.php', nonce: 'n', members: [] })}</script>
+        <form class="avbk-review-form" data-tx-amount="${txAmount}" data-tx-description="">
+            <table class="avbk-review-split"><tbody><tr>
+                <td><input type="hidden" name="member_id[]" value=""></td>
+                <td><select name="activity[]"><option value="">—</option></select></td>
+                <td><input name="amount[]" class="avbk-amount-input" value="${amount}"></td>
+            </tr></tbody></table>
+            <p class="avbk-review-total"><span class="avbk-review-total-sum"></span><span class="avbk-review-total-diff"></span></p>
+        </form>`;
+    start();
+    return document.querySelector('.avbk-review-total-diff');
+}
+
+describe('the total', () => {
+    it('says when the payment is fully divided', () => {
+        const diff = loadTotal('80.00', '80,00');
+        expect(diff.textContent).toBe('✓ helemaal verdeeld');
+        expect(diff.classList.contains('avbk-diff-ok')).toBe(true);
+        expect(diff.classList.contains('avbk-diff-mismatch')).toBe(false);
+    });
+
+    it('says how much is still to divide', () => {
+        const diff = loadTotal('80.00', '30,00');
+        expect(diff.textContent).toBe('— nog € 50,00 te verdelen');
+        expect(diff.classList.contains('avbk-diff-mismatch')).toBe(true);
+        expect(diff.classList.contains('avbk-diff-ok')).toBe(false);
+    });
+
+    it('says when more is chosen than came in, and updates as you type', () => {
+        const diff = loadTotal('80.00', '80,00');
+        const input = document.querySelector('input[name="amount[]"]');
+        input.value = '95,00';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        expect(diff.textContent).toBe('— € 15,00 meer gekozen dan er binnenkwam');
+        expect(diff.classList.contains('avbk-diff-ok')).toBe(false);
+    });
+});
