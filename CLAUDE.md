@@ -26,10 +26,12 @@ uitgerold als ze alle drie zijn bijgewerkt:
 
 - **company.cimico.com is live**: vraag vóór een deploy of wijziging
   daar. Sinds 2026-12-24 draait daar 1.66.0 (pvh: 1.64.0).
-- **vp4042 is ook live** (vraag eerst). Op 2026-12-23 stond daar nog
-  1.35.2. Er is één administratie (de ING-rekening van de VvE), nog
-  zonder banktransacties. De tabellen staan in dezelfde database als pvh,
-  met prefix `vp4042_`.
+- **vp4042 is ook live** (vraag eerst), op https://vp40-42.vve.rechtspreker.nl.
+  Sinds 2026-12-24 draait daar 1.66.1, in bedrijfsmodus. Er is één
+  administratie (de ING-rekening van de VvE), met de banktransacties van
+  2026; er zijn nog geen gebruikers aan gekoppeld. De tabellen staan in
+  dezelfde database als pvh, met prefix `vp4042_`. De plugin is daar van
+  php-fpm: werk hem bij met de zip, zoals op company.cimico.com.
 - **Deployen naar company.cimico.com gaat niet met rsync**: de plugin is
   daar van php-fpm (`82:9182`, 644), dus `grmt` kan er niet in schrijven.
   Installeer daar de zip: download het `build-artifact` van de CI-run op
