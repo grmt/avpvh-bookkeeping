@@ -15,16 +15,21 @@
 
 ## Productieomgeving
 
-Deze plugin draait op **twee servers**. Een release is pas uitgerold als
-beide zijn bijgewerkt:
+Deze plugin draait op **drie sites op twee servers**. Een release is pas
+uitgerold als ze alle drie zijn bijgewerkt:
 
 | Server | SSH | Site | Plugin-map | WP-CLI-service |
 |---|---|---|---|---|
 | avpvh.nl (ook rechtspreker.nl) | `$DEPLOY_HOST` uit `.env.local` | pvh — de vereniging (testserver volgens de gedeelde CLAUDE.md) | `/opt/docker/volumes/html/wp-content-pvh/plugins/avpvh-bookkeeping` | `wpcli-pvh` |
+| avpvh.nl | idem | vp4042 — VvE VP40-42, bedrijfsboekhouding (live) | `/opt/docker/volumes/html/wp-content-vp4042/plugins/avpvh-bookkeeping` | `wpcli-vp4042` |
 | cimico.com (Hetzner) | `grmt@cimico.com` | company.cimico.com — bedrijfsboekhouding | `/opt/docker/volumes/html/wp-content-company/plugins/avpvh-bookkeeping` | `wpcli-company` |
 
 - **company.cimico.com is live**: vraag vóór een deploy of wijziging
-  daar. Sinds 2026-12-23 draait daar 1.64.0 (net als op pvh).
+  daar. Sinds 2026-12-24 draait daar 1.66.0 (pvh: 1.64.0).
+- **vp4042 is ook live** (vraag eerst). Op 2026-12-23 stond daar nog
+  1.35.2. Er is één administratie (de ING-rekening van de VvE), nog
+  zonder banktransacties. De tabellen staan in dezelfde database als pvh,
+  met prefix `vp4042_`.
 - **Deployen naar company.cimico.com gaat niet met rsync**: de plugin is
   daar van php-fpm (`82:9182`, 644), dus `grmt` kan er niet in schrijven.
   Installeer daar de zip: download het `build-artifact` van de CI-run op
