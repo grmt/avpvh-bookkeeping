@@ -15,8 +15,7 @@
 
 ## Productieomgeving
 
-Deze plugin draait op **drie sites op twee servers**. Een release is pas
-uitgerold als ze alle drie zijn bijgewerkt:
+Deze plugin draait op **drie sites op twee servers**:
 
 | Server | SSH | Site | Plugin-map | WP-CLI-service |
 |---|---|---|---|---|
@@ -24,14 +23,17 @@ uitgerold als ze alle drie zijn bijgewerkt:
 | avpvh.nl | idem | vp4042 — VvE VP40-42, bedrijfsboekhouding (live) | `/opt/docker/volumes/html/wp-content-vp4042/plugins/avpvh-bookkeeping` | `wpcli-vp4042` |
 | cimico.com (Hetzner) | `grmt@cimico.com` | company.cimico.com — bedrijfsboekhouding | `/opt/docker/volumes/html/wp-content-company/plugins/avpvh-bookkeeping` | `wpcli-company` |
 
+- **Welke versie waar draait staat hier niet**: vraag het op.
+  `wp plugin get avpvh-bookkeeping --field=version` via de WP-CLI-service
+  van de site (tabel hierboven). company.cimico.com en vp4042 draaien in
+  bedrijfsmodus: een release die alleen de vereniging raakt, hoeft daar
+  niet heen.
 - **company.cimico.com is live**: vraag vóór een deploy of wijziging
-  daar. Sinds 2026-12-24 draait daar 1.66.0 (pvh: 1.64.0).
+  daar.
 - **vp4042 is ook live** (vraag eerst), op https://vp40-42.vve.rechtspreker.nl.
-  Sinds 2026-12-24 draait daar 1.66.1, in bedrijfsmodus. Er is één
-  administratie (de ING-rekening van de VvE), met de banktransacties van
-  2026; er zijn nog geen gebruikers aan gekoppeld. De tabellen staan in
-  dezelfde database als pvh, met prefix `vp4042_`. De plugin is daar van
-  php-fpm: werk hem bij met de zip, zoals op company.cimico.com.
+  De tabellen staan in dezelfde database als pvh, met prefix `vp4042_`.
+  De plugin is daar van php-fpm: werk hem bij met de zip, zoals op
+  company.cimico.com.
 - **Deployen naar company.cimico.com gaat niet met rsync**: de plugin is
   daar van php-fpm (`82:9182`, 644), dus `grmt` kan er niet in schrijven.
   Installeer daar de zip: download het `build-artifact` van de CI-run op
@@ -65,9 +67,8 @@ uitgerold als ze alle drie zijn bijgewerkt:
   zet die map als `lib.new` op de server, wissel om (bewaar de oude als
   `lib.pypdf-<versie>`) en draai `--dry-run`. Dat leest de mails alleen,
   importeert en mailt niets. Lees `garbo.json` en het mailprofiel niet:
-  daar staan inloggegevens in. Sinds 2026-12-23 staat pypdf 7.4.2 in
-  `lib/`. De melding "Unbalanced target operations" bij een run komt van
-  pypdf en kwam met 6.21.4 ook.
+  daar staan inloggegevens in. De melding "Unbalanced target operations"
+  bij een run komt van pypdf en is onschuldig.
 
 - `DEPLOY_HOST` wordt lokaal geladen uit `.env.local` (bevat `DEPLOY_HOST=avpvh.nl`, wat dezelfde server is als `rechtspreker.nl`). Dit bestand is opgenomen in `.gitignore` zodat het lokaal blijft en nooit op GitHub terechtkomt.
 - **Deployen**: regel: de server krijgt alléén wat nodig is om een lid te
