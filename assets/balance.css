@@ -445,8 +445,8 @@
    columns: description and amount on top, status (with the payment date)
    and what is still open below, the checkbox in front. Five columns never
    fit in a profile card that narrow. The cells carry their column in
-   data-col; sorting, filters and the column picker make no sense without
-   a header row, so they go too. */
+   data-col; sorting, the text filters and the column picker make no sense
+   without a header row, so they go too. The Lid and Status filters stay. */
 @media (max-width: 600px) {
     .avbk-balance .avpvh-table-wrap {
         margin-left: 0;
@@ -456,8 +456,32 @@
     }
 
     .avbk-balance .avpvh-table-tools,
-    .avbk-balance .avpvh-sortable-table thead {
+    .avbk-balance .avpvh-sortable-table thead tr:not(.avpvh-filter-row) {
         display: none;
+    }
+
+    /* Of the header only the Lid and Status filters stay, side by side,
+       each with its column name in front, since the column header is
+       gone. */
+    .avbk-balance .avpvh-sortable-table thead .avpvh-filter-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .4rem;
+        padding-bottom: .4rem;
+        border-bottom: 2px solid #ccc;
+    }
+
+    .avbk-balance .avpvh-sortable-table .avpvh-filter-row td {
+        border: 0;
+    }
+
+    .avbk-balance .avpvh-sortable-table .avpvh-filter-row td:not(:has(.avpvh-checklist-filter)) {
+        display: none;
+    }
+
+    .avbk-balance .avpvh-sortable-table .avpvh-filter-row .avpvh-checklist-toggle::before {
+        content: attr(aria-label) ": ";
+        font-weight: 600;
     }
 
     .avbk-balance .avpvh-sortable-table {

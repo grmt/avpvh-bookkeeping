@@ -327,7 +327,7 @@ class AVBK_Balance_Shortcode implements AVBK_Component {
                         <td data-col="bedrag" class="avbk-cell-nowrap">&euro; <?php echo esc_html(number_format((float) $item->amount_due, 2, ',', '.')); ?></td>
                         <td data-col="betaald" class="avbk-cell-nowrap">&euro; <?php echo esc_html(number_format((float) $item->paid, 2, ',', '.')); ?></td>
                         <td data-col="openstaand" class="avbk-cell-nowrap">&euro; <?php echo esc_html(number_format((float) $item->remaining, 2, ',', '.')); ?></td>
-                        <td data-col="status"><?php echo self::status_cell_html($status, $item); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in status_cell_html(). ?></td>
+                        <td data-col="status" data-filter-value="<?php echo esc_attr($status); ?>"><?php echo self::status_cell_html($status, $item); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in status_cell_html(). ?></td>
                     </tr>
                 <?php endforeach; endif; ?>
                 <?php self::render_credit_refund_rows($credit_refunds, $balance['balance'] > 0.005, $show_member_column, $combined_members, $target_member); ?>
