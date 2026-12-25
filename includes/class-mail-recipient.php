@@ -23,14 +23,13 @@ final class AVBK_Mail_Recipient {
         }
         $member_id = (int) ($member->id ?? 0);
         if (function_exists('avpvh_mbrs_mail_address')) {
-            return self::normalize_recipient(avpvh_mbrs_mail_address($member_id, 'club'), $member_id);
+            $found = avpvh_mbrs_mail_address($member_id, 'club');
+        } elseif (function_exists('avpvh_member_mail_recipient')) {
+            $found = avpvh_member_mail_recipient($member_id);
+        } else {
+            $found = ['email' => (string) ($member->email ?? ''), 'via' => 'self', 'member_id' => $member_id, 'name' => ''];
         }
-        if (function_exists('avpvh_member_mail_recipient')) {
-            return self::normalize_recipient(avpvh_member_mail_recipient($member_id), $member_id);
-        }
-        return AVBK_Reminder_Rules::has_mail_address($member)
-            ? ['email' => (string) $member->email, 'via' => 'self', 'member_id' => $member_id, 'name' => '']
-            : null;
+        return self::normalize_recipient($found, $member_id);
     }
 
     /** @return ?array{email: string, via: string, member_id: int, name: string} */
