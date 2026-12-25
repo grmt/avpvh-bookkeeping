@@ -9,7 +9,7 @@ sizes, CI workflow) is in [grmt/wp-plugin-ci](https://github.com/grmt/wp-plugin-
 |---|---|
 | `balance.spec.cjs` | The bijdrage page: Status filter, filtering on a phone, "Betaal ook voor" |
 | `seed.php` | Test data: a made-up family (Anna, Bram, Cas Jansen) and the page `/bijdrage/` |
-| `mu-plugins/avpvh-e2e.php` | Test site only: the test login, and a directory without LDAP for avpvh-members |
+| `mu-plugins/avpvh-e2e.php` (+ `avpvh-e2e/`) | Test site only: the test login, and a directory without LDAP for avpvh-members |
 | `playwright.config.cjs` | Port 8892, login through the test endpoint |
 
 ## Run locally
