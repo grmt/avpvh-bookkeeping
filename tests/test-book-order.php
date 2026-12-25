@@ -540,7 +540,7 @@ unset($wpdb->fee_items[902]);
 check(str_contains($open_html, '<td data-col="betalen">') && str_contains($open_html, 'id="avbk-pay-902"'), 'An open line has a checkbox in the Betalen column');
 
 // "Betaal ook voor" with avpvh-members 1.0.201+: an adult child elsewhere (Emma, 3) comes from
-// avpvh_mbrs_payment_family(), next to the household (Cas, 2). Of the child only open items show,
+// avpvh_mbrs_payment_family(), next to the household (Cas, 2). All the child's items show, settled ones too,
 // and the child's own page (?member_id=) stays closed. Without the function: the household only.
 $GLOBALS['test_household'][1] = [(object) ['id' => 2, 'first_name' => 'Cas', 'last_name' => 'Jansen']];
 check(AVBK_Balance_Shortcode::pay_also_candidates(1) === [$GLOBALS['test_household'][1], []], 'Without avpvh_mbrs_payment_family(): the household, nobody payment-only');
@@ -566,7 +566,7 @@ check(str_contains($family_html, 'name="also[]" value="3"') && str_contains($fam
 $_GET = ['also' => ['3', '2', '77']];
 $family_html = $balance_sc->render();
 check(str_contains($family_html, 'id="avbk-pay-903"') && str_contains($family_html, 'Emma Visser</td>'), "The child's open item is in the combined view, under their name");
-check(substr_count($family_html, 'Kwijtgescholden</span>') === 1, "The child's waived item is left out; the household member's still shows");
+check(substr_count($family_html, 'Kwijtgescholden</span>') === 2, "The child's settled item shows too, like the household member's");
 check(!str_contains($family_html, 'value="77"'), 'An also= outside the family does nothing');
 $_GET = ['member_id' => '3'];
 $child_page = $balance_sc->render();

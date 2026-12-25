@@ -75,8 +75,10 @@ class AVBK_Balance_Shortcode implements AVBK_Component {
         // the viewer's — the two only differ when bestuur/admin is viewing
         // someone else's page via ?member_id=, and it's that person's
         // household that makes sense to combine with. With avpvh-members
-        // 1.0.201+ also adult children elsewhere and their partners; of
-        // those only the open items are shown ($payment_only_ids).
+        // 1.0.201+ also adult children elsewhere and their partners, with
+        // all their items, paid ones too, so ticking someone with nothing
+        // open still shows something. Their credit refunds stay out
+        // ($payment_only_ids).
         [$household, $payment_only_ids] = self::pay_also_candidates($target_id);
         $requested_also = array_map('intval', (array) ($_GET['also'] ?? []));
         $also_ids = array_values(array_intersect($requested_also, wp_list_pluck($household, 'id')));
@@ -105,11 +107,7 @@ class AVBK_Balance_Shortcode implements AVBK_Component {
         $total_paid = 0.0;
         foreach ($combined_ids as $mid) {
             $b = AVBK_DB::get_member_balance_excluding_closed($mid);
-            $open_only = in_array($mid, $payment_only_ids, true);
             foreach ($b['items'] as $item) {
-                if ($open_only && ($item->status === 'waived' || (float) $item->remaining <= 0.005)) {
-                    continue;
-                }
                 $items[] = $item;
                 $total_due += $item->status === 'waived' ? 0.0 : (float) $item->amount_due;
                 $total_paid += $item->status === 'waived' ? 0.0 : $item->paid;
@@ -433,8 +431,8 @@ class AVBK_Balance_Shortcode implements AVBK_Component {
      * avpvh-members 1.0.201+ (avpvh_mbrs_payment_family()), also their
      * active children at any age and address and those children's
      * partners, unless one of them turned that off. Only for paying: the
-     * second list holds the ids outside the household, of whom only open
-     * items are shown. Opening someone's page (?member_id=) and settling
+     * second list holds the ids outside the household, whose credit
+     * refunds are not shown. Opening someone's page (?member_id=) and settling
      * credit stay within the household.
      *
      * @return array{0: object[], 1: int[]}
