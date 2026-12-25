@@ -1,5 +1,6 @@
 <?php
 defined('ABSPATH') || exit;
+require_once __DIR__ . '/class-mail-recipient.php';
 
 /**
  * Who the Herinneringen page lists and ticks, and the text and subject of a
@@ -108,33 +109,13 @@ class AVBK_Reminder_Rules {
         return $labels;
     }
 
-    /** Whether a member can be mailed: a valid address that isn't a placeholder. */
     /**
-     * Where a reminder for $member goes: their own address, or else (with
-     * avpvh-members 1.0.171+) a partner's or parent's, by the same rules as
-     * the mailing lists. Null when nobody can be reached.
+     * Where a reminder for $member goes: see AVBK_Mail_Recipient::for_member().
      *
      * @return ?array{email: string, via: string, member_id: int, name: string}
      */
     public static function mail_recipient(?object $member): ?array {
-        if (!$member) {
-            return null;
-        }
-        if (function_exists('avpvh_member_mail_recipient')) {
-            $recipient = avpvh_member_mail_recipient((int) ($member->id ?? 0));
-            if (!is_array($recipient) || !self::has_mail_address((object) ['email' => $recipient['email'] ?? ''])) {
-                return null;
-            }
-            return [
-                'email'     => (string) $recipient['email'],
-                'via'       => in_array($recipient['via'] ?? '', ['partner', 'ouder'], true) ? (string) $recipient['via'] : 'self',
-                'member_id' => (int) ($recipient['member_id'] ?? $member->id ?? 0),
-                'name'      => (string) ($recipient['name'] ?? ''),
-            ];
-        }
-        return self::has_mail_address($member)
-            ? ['email' => (string) $member->email, 'via' => 'self', 'member_id' => (int) ($member->id ?? 0), 'name' => '']
-            : null;
+        return AVBK_Mail_Recipient::for_member($member);
     }
 
     /** "via partner: Bram Visser" for the Let op column; empty for the member's own address. */
@@ -168,6 +149,7 @@ class AVBK_Reminder_Rules {
         return $names ? implode(', ', $names) . ' en ' . $last : (string) $last;
     }
 
+    /** Whether a member can be mailed: a valid address that isn't a placeholder. */
     public static function has_mail_address(?object $member): bool {
         $email = strtolower(trim((string) ($member->email ?? '')));
         return $email !== '' && is_email($email) && !str_ends_with($email, '@avpvh.local');

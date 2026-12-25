@@ -69,6 +69,7 @@ final class AVBK_Matcher {
 
 require_once dirname(__DIR__) . '/includes/interface-component.php';
 require_once dirname(__DIR__) . '/includes/class-admin.php';
+require_once __DIR__ . '/fixtures/mail-address-stub.php';
 
 $failed = false;
 function check(bool $ok, string $label): void {
@@ -89,5 +90,38 @@ check(($mail['to'] ?? '') === 'anna@example.org', 'the payment request goes to t
 check(in_array('From: AV-PvH Penningmeester <penningmeester@example.org>', $mail['headers'] ?? [], true) && in_array('Reply-To: penningmeester@example.org', $mail['headers'] ?? [], true), 'sent from and answered to the penningmeester role address');
 check($GLOBALS['logged'] === [[31, 7, 3, 'anna@example.org']], 'the request is logged on the fee item');
 check(str_contains($redirect, 'payment_requested=1'), 'back to the activity page with the request sent');
+
+// The member chose another address for club mail: the request goes there and is logged with it.
+$GLOBALS['mails'] = $GLOBALS['logged'] = [];
+$GLOBALS['chosen_address'][7] = ['email' => 'anna.werk@example.org', 'via' => 'self', 'member_id' => 7, 'name' => 'Anna'];
+try {
+    (new AVBK_Admin())->handle_request_payment();
+} catch (AVBK_Test_Redirect $e) {
+}
+check(($GLOBALS['mails'][0]['to'] ?? '') === 'anna.werk@example.org' && $GLOBALS['logged'] === [[31, 7, 3, 'anna.werk@example.org']], 'the chosen address gets the request and is logged');
+check(!str_contains($GLOBALS['mails'][0]['body'] ?? '', 'Deze mail is voor'), 'no forward note on the member\'s own address');
+check(in_array('club', $GLOBALS['address_purposes'], true), 'the address for club mail is asked');
+
+// Only a parent can be reached: the mail goes there and says whom it is for.
+$GLOBALS['mails'] = $GLOBALS['logged'] = [];
+$GLOBALS['chosen_address'][7] = ['email' => 'piet@example.org', 'via' => 'ouder', 'member_id' => 8, 'name' => 'Piet Jansen'];
+try {
+    (new AVBK_Admin())->handle_request_payment();
+} catch (AVBK_Test_Redirect $e) {
+}
+$body = $GLOBALS['mails'][0]['body'] ?? '';
+check(($GLOBALS['mails'][0]['to'] ?? '') === 'piet@example.org' && $GLOBALS['logged'] === [[31, 7, 3, 'piet@example.org']], 'via a parent: the parent gets the request and the log says so');
+check(str_contains($body, '<body><p><em>Deze mail is voor Anna. We sturen hem naar jou als ouder'), 'the mail names the member it is for, right at the top');
+
+// Nobody can be reached: no mail, the invalid-address notice.
+$GLOBALS['mails'] = $GLOBALS['logged'] = [];
+$GLOBALS['chosen_address'][7] = null;
+$redirect = '';
+try {
+    (new AVBK_Admin())->handle_request_payment();
+} catch (AVBK_Test_Redirect $e) {
+    $redirect = $e->getMessage();
+}
+check($GLOBALS['mails'] === [] && $GLOBALS['logged'] === [] && str_contains($redirect, 'payment_request_failed=1') && end($GLOBALS['failures'])[1] === 'invalid_email', 'nobody reachable: nothing sent, the invalid-address notice');
 
 echo $failed ? "FAIL\n" : "All payment request checks passed\n";
