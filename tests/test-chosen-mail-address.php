@@ -27,10 +27,10 @@ $GLOBALS['members'] = [7 => $anna];
 // Without avpvh-members: the member's own address, unless it is a placeholder.
 check(AVBK_Reminder_Rules::mail_recipient($anna) === ['email' => 'anna@example.org', 'via' => 'self', 'member_id' => 7, 'name' => ''], 'without avpvh-members: the own address');
 check(AVBK_Reminder_Rules::mail_recipient((object) ['id' => 8, 'email' => 'lid8@avpvh.local']) === null, 'a placeholder address reaches nobody');
-check(AVBK_Reminder_Rules::mail_recipient(null) === null && AVBK_Reminder_Rules::addressed_member(null) === null, 'no member, nobody');
-$addressed = AVBK_Reminder_Rules::addressed_member($anna);
+check(AVBK_Reminder_Rules::mail_recipient(null) === null && AVBK_Mail_Recipient::addressed_member(null) === null, 'no member, nobody');
+$addressed = AVBK_Mail_Recipient::addressed_member($anna);
 check($addressed !== $anna && $addressed->email === 'anna@example.org' && $addressed->mail_forward_note === '', 'the addressed copy: own address, no forward note');
-check(AVBK_Reminder_Rules::with_forward_note($addressed, 'Dag Anna') === 'Dag Anna', 'without a forward note the body stays as it is');
+check(AVBK_Mail_Recipient::with_forward_note($addressed, 'Dag Anna') === 'Dag Anna', 'without a forward note the body stays as it is');
 
 // avpvh-members 1.0.171+: its recipient, a partner's or parent's when the member has none.
 if (true) {
@@ -59,11 +59,11 @@ check(AVBK_Reminder_Rules::mail_recipient($anna) === ['email' => 'x@example.org'
 
 // Via a parent: the copy is addressed to the parent and says whom it is for.
 $GLOBALS['chosen'] = ['email' => 'piet@example.org', 'via' => 'ouder', 'member_id' => 9, 'name' => 'Piet Jansen'];
-$addressed = AVBK_Reminder_Rules::addressed_member($anna);
+$addressed = AVBK_Mail_Recipient::addressed_member($anna);
 $note = 'Deze mail is voor Anna Jansen. We sturen hem naar jou als ouder, omdat we van Anna geen bruikbaar e-mailadres hebben.';
 check($addressed->email === 'piet@example.org' && $addressed->mail_forward_note === $note && $anna->email === 'anna@example.org', 'via a parent: the copy goes to the parent, the member is untouched');
-check(AVBK_Reminder_Rules::with_forward_note($addressed, "Dag Anna,") === $note . "\n\nDag Anna,", 'plain text: the note comes first');
-check(AVBK_Reminder_Rules::with_forward_note($addressed, '<!doctype html><html><body style="x"><p>Dag Anna,</p></body></html>') === '<!doctype html><html><body style="x"><p><em>' . $note . '</em></p><p>Dag Anna,</p></body></html>', 'HTML: the note right after <body>');
-check(str_contains(AVBK_Reminder_Rules::forward_note($anna, ['via' => 'partner']), 'als partner'), 'via a partner says so');
+check(AVBK_Mail_Recipient::with_forward_note($addressed, "Dag Anna,") === $note . "\n\nDag Anna,", 'plain text: the note comes first');
+check(AVBK_Mail_Recipient::with_forward_note($addressed, '<!doctype html><html><body style="x"><p>Dag Anna,</p></body></html>') === '<!doctype html><html><body style="x"><p><em>' . $note . '</em></p><p>Dag Anna,</p></body></html>', 'HTML: the note right after <body>');
+check(str_contains(AVBK_Mail_Recipient::forward_note($anna, ['via' => 'partner']), 'als partner'), 'via a partner says so');
 
 echo $failed ? "FAIL\n" : "All chosen mail address checks passed\n";

@@ -135,7 +135,7 @@ class AVBK_Document_Requests implements AVBK_Component {
 
     /** Mails the request; 'mailed', 'not_mailed', or 'no_address' when the member has no usable address. */
     private static function mail_request(object $member, object $tx): string {
-        $member = AVBK_Reminder_Rules::addressed_member($member);
+        $member = AVBK_Mail_Recipient::addressed_member($member);
         if (!$member) {
             avbk_log_failure('document request mail', 'no_address', ['transaction' => (int) $tx->id]);
             return 'no_address';
@@ -147,7 +147,7 @@ class AVBK_Document_Requests implements AVBK_Component {
         if (is_email($from)) {
             $headers[] = 'Reply-To: ' . $from;
         }
-        $sent = avbk_mail('document_request', (int) $member->id, (string) $member->email, $subject, AVBK_Reminder_Rules::with_forward_note($member, $body), $headers);
+        $sent = avbk_mail('document_request', (int) $member->id, (string) $member->email, $subject, AVBK_Mail_Recipient::with_forward_note($member, $body), $headers);
         if (!$sent) {
             avbk_log_failure('document request mail', 'not_sent', ['transaction' => (int) $tx->id]);
         }

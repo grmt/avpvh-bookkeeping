@@ -1,7 +1,7 @@
 <?php
 defined('ABSPATH') || exit;
 require_once __DIR__ . '/functions-mail.php';
-require_once __DIR__ . '/class-reminder-rules.php';
+require_once __DIR__ . '/class-mail-recipient.php';
 
 class AVBK_Admin implements AVBK_Component {
 
@@ -403,7 +403,7 @@ class AVBK_Admin implements AVBK_Component {
             if (empty($row['donation_email']) || (int) $row['member_id'] <= 0 || (float) $row['amount'] <= 0) {
                 continue;
             }
-            $member = AVBK_Reminder_Rules::addressed_member(AVPVH_DB::get_member((int) $row['member_id']));
+            $member = AVBK_Mail_Recipient::addressed_member(AVPVH_DB::get_member((int) $row['member_id']));
             if (!$member) {
                 continue; // nobody to mail this to
             }
@@ -420,7 +420,7 @@ class AVBK_Admin implements AVBK_Component {
                 (int) $member->id,
                 $member->email,
                 'Overbetaling als schenking verwerkt',
-                AVBK_Reminder_Rules::with_forward_note($member, $body),
+                AVBK_Mail_Recipient::with_forward_note($member, $body),
                 ['Reply-To: ' . $penningmeester_name . ' <' . $penningmeester_email . '>']
             );
             if ($sent) {
@@ -1464,7 +1464,7 @@ class AVBK_Admin implements AVBK_Component {
         if ($remaining <= 0.005) {
             $fail('not_open');
         }
-        $member = AVBK_Reminder_Rules::addressed_member($member);
+        $member = AVBK_Mail_Recipient::addressed_member($member);
         if (!$member || !is_email($member->email)) {
             $fail('invalid_email');
         }
@@ -1507,7 +1507,7 @@ class AVBK_Admin implements AVBK_Component {
         // not buried below the boilerplate.
         $extra_message_block = $extra_message !== '' ? '<p>' . nl2br(esc_html($extra_message)) . '</p>' : '';
         $qr_block = $custom_qr_active ? ($custom_qr_image_tag . $custom_qr_html) : $default_qr_html;
-        $body = AVBK_Reminder_Rules::with_forward_note($member, strtr($body_template, [
+        $body = AVBK_Mail_Recipient::with_forward_note($member, strtr($body_template, [
             self::EXTRA_MESSAGE_PLACEHOLDER => $extra_message_block,
             self::DETAILS_PLACEHOLDER => $default_details_html,
             self::QR_PLACEHOLDER => $qr_block,
@@ -2182,7 +2182,7 @@ class AVBK_Admin implements AVBK_Component {
         if ($mode !== 'show' && $mode !== 'mail') {
             $fail('unknown_mode');
         }
-        $addressed = $mode === 'mail' ? AVBK_Reminder_Rules::addressed_member($member) : null;
+        $addressed = $mode === 'mail' ? AVBK_Mail_Recipient::addressed_member($member) : null;
         if ($mode === 'mail' && (!$addressed || !is_email($addressed->email))) {
             $fail('invalid_email');
         }
@@ -2367,7 +2367,7 @@ class AVBK_Admin implements AVBK_Component {
     private function send_composed_balance_request(string $key, array $draft, array $mail, callable $back): void {
         global $wpdb;
         $member_id = (int) $draft['member_id'];
-        $member = AVBK_Reminder_Rules::addressed_member(AVPVH_DB::get_member($member_id));
+        $member = AVBK_Mail_Recipient::addressed_member(AVPVH_DB::get_member($member_id));
         if (!$member || !is_email($member->email)) {
             $back('invalid_email');
         }
@@ -2543,7 +2543,7 @@ class AVBK_Admin implements AVBK_Component {
 
     /** "Tegoed verrekend": what the credit paid, where it came from, and what is left. */
     private static function mail_credit_applied(object $member, array $items, array $settlement): void {
-        $member = $settlement['applied'] > 0.005 ? AVBK_Reminder_Rules::addressed_member($member) : null;
+        $member = $settlement['applied'] > 0.005 ? AVBK_Mail_Recipient::addressed_member($member) : null;
         if (!$member || !is_email($member->email)) {
             return;
         }
@@ -2579,7 +2579,7 @@ class AVBK_Admin implements AVBK_Component {
             wp_safe_redirect($return_url);
             exit;
         }
-        $member = AVBK_Reminder_Rules::addressed_member(AVPVH_DB::get_member($member_id));
+        $member = AVBK_Mail_Recipient::addressed_member(AVPVH_DB::get_member($member_id));
         if ($member && is_email($member->email)) {
             $subject = '[AV-PvH] Tegoed geschonken';
             $body = sprintf(
@@ -2587,7 +2587,7 @@ class AVBK_Admin implements AVBK_Component {
                 number_format($donated, 2, ',', '.'),
                 home_url('/leden/beheer/#bijdrage')
             );
-            avbk_mail('credit', (int) $member->id, $member->email, $subject, AVBK_Reminder_Rules::with_forward_note($member, $body));
+            avbk_mail('credit', (int) $member->id, $member->email, $subject, AVBK_Mail_Recipient::with_forward_note($member, $body));
         }
         wp_safe_redirect(add_query_arg('credit_donated', '1', $return_url));
         exit;

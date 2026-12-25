@@ -9,7 +9,19 @@ function get_option($key, $default = false) { return $key === 'avbk_payment_emai
 function avpvh_format_name($m) { return $m->first_name; }
 function wp_date($format, $ts) { return gmdate('j-n-Y', $ts); }
 function home_url($path = '') { return 'https://example.test' . $path; }
-function add_query_arg(array $args, string $url) { return $url . '?' . http_build_query($args); }
+function add_query_arg($key, $value = null, $url = null) { return is_array($key) ? $value . '?' . http_build_query($key) : $url . '&' . $key . '=' . $value; }
+class AVBK_Test_Redirect extends RuntimeException {}
+function check_admin_referer($action) { return true; }
+function current_user_can($cap) { return true; }
+function admin_url($path = '') { return 'https://example.test/wp-admin/' . $path; }
+function sanitize_key($key) { return (string) $key; }
+function wp_unslash($value) { return $value; }
+function wp_safe_redirect($url) { throw new AVBK_Test_Redirect($url); }
+function avbk_log_failure(...$args) { $GLOBALS['failures_logged'][] = $args[1]; }
+class AVBK_Mail_Compose {
+    public static function save_draft(array $draft): string { $GLOBALS['draft'] = $draft; return 'k'; }
+    public static function url(string $key): string { return 'https://example.test/compose?key=' . $key; }
+}
 function is_email($e) { return str_contains((string) $e, '@'); }
 function wp_mail($to, $subject, $body, $headers = []) { $GLOBALS['mails'][] = [$to, $subject, $body, $headers]; return true; }
 class AVPVH_DB {
@@ -144,8 +156,28 @@ check($GLOBALS['mails'] === [], 'nobody reachable: no credit mail');
 
 // A payment request composed for a parent says whom it is for.
 $GLOBALS['chosen_address'][1] = ['email' => 'piet@example.test', 'via' => 'ouder', 'member_id' => 5, 'name' => 'Piet Jansen'];
-$addressed = AVBK_Reminder_Rules::addressed_member((object) ['id' => 1, 'first_name' => 'Anna']);
+$addressed = AVBK_Mail_Recipient::addressed_member((object) ['id' => 1, 'first_name' => 'Anna']);
 $html = call('balance_request_mail_html', $addressed, call('balance_selection_items', [10, 11], $allowed), ['applied' => 0.0, 'sources' => [], 'left' => 0.0], 'https://example.test/');
 check($addressed->email === 'piet@example.test' && str_contains($html, '<p>Dag Anna,</p><p><em>Deze mail is voor Anna. We sturen hem naar jou als ouder'), 'a payment request to a parent says whom it is for');
+
+// "Mail betaalverzoek voor selectie" on the Ledenoverzicht: the draft is addressed to whom the members plugin names.
+$GLOBALS['chosen_address'][1] = ['email' => 'piet@example.test', 'via' => 'ouder', 'member_id' => 5, 'name' => 'Piet Jansen'];
+$_POST = ['member_id' => '1', 'fee_item_ids' => ['11'], 'request_mode' => 'mail'];
+$redirect = '';
+try {
+    (new AVBK_Admin())->handle_balance_selection();
+} catch (AVBK_Test_Redirect $e) {
+    $redirect = $e->getMessage();
+}
+check(str_contains($redirect, 'compose?key=k') && ($GLOBALS['draft']['to'] ?? '') === 'piet@example.test' && str_contains($GLOBALS['draft']['html'] ?? '', 'Deze mail is voor Anna'), 'the composed payment request goes to the parent and says whom it is for');
+$GLOBALS['chosen_address'][1] = null;
+$GLOBALS['draft'] = null;
+$redirect = '';
+try {
+    (new AVBK_Admin())->handle_balance_selection();
+} catch (AVBK_Test_Redirect $e) {
+    $redirect = $e->getMessage();
+}
+check(str_contains($redirect, 'payment_request_failed=invalid_email') && $GLOBALS['draft'] === null, 'nobody reachable: no draft, the invalid-address notice');
 
 exit($failures ? 1 : 0);

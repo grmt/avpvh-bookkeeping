@@ -1,7 +1,7 @@
 <?php
 defined('ABSPATH') || exit;
 require_once __DIR__ . '/functions-mail.php';
-require_once __DIR__ . '/class-reminder-rules.php';
+require_once __DIR__ . '/class-mail-recipient.php';
 
 /**
  * Berichten, the penningmeester's side: answer a conversation (on the site
@@ -107,7 +107,7 @@ class AVBK_Disputes {
     private static function send_reply(object $dispute, string $message, string $request_key): string|WP_Error {
         $id = (int) $dispute->id;
         // The address the member chose for club mail, or a partner's or parent's.
-        $recipient = AVBK_Reminder_Rules::addressed_member(self::recipient($dispute));
+        $recipient = AVBK_Mail_Recipient::addressed_member(self::recipient($dispute));
         $email = $recipient ? (string) ($recipient->email ?? '') : '';
         if (!is_email($email)) {
             return new WP_Error('missing_email', 'Er is geen geldig e-mailadres voor de ontvanger. Het antwoord is niet verstuurd.');
@@ -129,7 +129,7 @@ class AVBK_Disputes {
 
         $from = avbk_role_email('penningmeester');
         [$subject, $body] = self::reply_mail($dispute, $recipient, $message);
-        $body = AVBK_Reminder_Rules::with_forward_note($recipient, $body);
+        $body = AVBK_Mail_Recipient::with_forward_note($recipient, $body);
         $force_from = static fn($current) => $from;
         $force_name = static fn($current) => 'AV-PvH Penningmeester';
         add_filter('wp_mail_from', $force_from, PHP_INT_MAX);
