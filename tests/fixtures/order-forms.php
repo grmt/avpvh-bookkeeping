@@ -94,6 +94,8 @@ class AVBK_QR {
     public static function svg(string $payload): string { return '<svg data-url="' . htmlspecialchars($payload, ENT_QUOTES) . '"></svg>'; }
     /** The member page's QR (AVBK_Balance_Shortcode): none in these tests. */
     public static function for_member_balance(int $member_id, float $total, array $items): string { return ''; }
+    public static function for_combined_balance(int $member_id, float $total, array $entries): string { return ''; }
+    public static function short_reference_code(int $member_id, array $ids): string { return "PVH-$member_id-F" . implode("-", $ids); }
     public static function for_fee_item(int $member_id, object $item): string {
         return empty($GLOBALS['qr_unavailable']) ? '<svg viewBox="0 0 100 100"><rect width="100" height="100"/></svg>' : '';
     }
@@ -244,6 +246,10 @@ class Mock_WPDB {
 
     public function prepare(string $query, ...$args): string {
         $replaced = $query;
+        // Like wpdb::prepare(): the values may also come as one array.
+        if (count($args) === 1 && is_array($args[0])) {
+            $args = $args[0];
+        }
         foreach ($args as $arg) {
             $val = is_numeric($arg) ? $arg : "'" . addslashes((string) $arg) . "'";
             $replaced = preg_replace('/%[sdf]/', (string) $val, $replaced, 1);

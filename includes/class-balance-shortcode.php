@@ -74,11 +74,10 @@ class AVBK_Balance_Shortcode implements AVBK_Component {
         // Candidates are $target_member's own household, not
         // the viewer's — the two only differ when bestuur/admin is viewing
         // someone else's page via ?member_id=, and it's that person's
-        // household that makes sense to combine with.
-        $household = array_values(array_filter(
-            AVPVH_DB::get_extended_household($target_id),
-            fn($m) => (int) $m->id !== $target_id
-        ));
+        // household that makes sense to combine with. With avpvh-members
+        // 1.0.201+ also adult children elsewhere and their partners; of
+        // those only the open items are shown ($payment_only_ids).
+        [$household, $payment_only_ids] = self::pay_also_candidates($target_id);
         $requested_also = array_map('intval', (array) ($_GET['also'] ?? []));
         $also_ids = array_values(array_intersect($requested_also, wp_list_pluck($household, 'id')));
 
@@ -106,7 +105,11 @@ class AVBK_Balance_Shortcode implements AVBK_Component {
         $total_paid = 0.0;
         foreach ($combined_ids as $mid) {
             $b = AVBK_DB::get_member_balance_excluding_closed($mid);
+            $open_only = in_array($mid, $payment_only_ids, true);
             foreach ($b['items'] as $item) {
+                if ($open_only && ($item->status === 'waived' || (float) $item->remaining <= 0.005)) {
+                    continue;
+                }
                 $items[] = $item;
                 $total_due += $item->status === 'waived' ? 0.0 : (float) $item->amount_due;
                 $total_paid += $item->status === 'waived' ? 0.0 : $item->paid;
@@ -286,7 +289,7 @@ class AVBK_Balance_Shortcode implements AVBK_Component {
                     </tr>
                 </thead>
                 <tbody>
-                <?php $credit_refunds = self::credit_refunds_shown($combined_ids); ?>
+                <?php $credit_refunds = self::credit_refunds_shown(array_values(array_diff($combined_ids, $payment_only_ids))); ?>
                 <?php if (!$display_items && !$credit_refunds) : ?>
                     <tr><td colspan="<?php echo ($show_member_column ? 8 : 7) + ($balance['balance'] > 0.005 ? 1 : 0); ?>">Nog geen bijdragen geregistreerd.</td></tr>
                 <?php else : foreach ($display_items as $item) :
@@ -422,6 +425,27 @@ class AVBK_Balance_Shortcode implements AVBK_Component {
         </div>
         <?php
         return ob_get_clean();
+    }
+
+    /**
+     * Whom "Betaal ook voor" offers on $target_id's page, without $target_id:
+     * their household (AVPVH_DB::get_extended_household()) and, with
+     * avpvh-members 1.0.201+ (avpvh_mbrs_payment_family()), also their
+     * active children at any age and address and those children's
+     * partners, unless one of them turned that off. Only for paying: the
+     * second list holds the ids outside the household, of whom only open
+     * items are shown. Opening someone's page (?member_id=) and settling
+     * credit stay within the household.
+     *
+     * @return array{0: object[], 1: int[]}
+     */
+    public static function pay_also_candidates(int $target_id): array {
+        $household = AVPVH_DB::get_extended_household($target_id);
+        $household_ids = array_map('intval', wp_list_pluck($household, 'id'));
+        $family = function_exists('avpvh_mbrs_payment_family') ? (array) avpvh_mbrs_payment_family($target_id) : $household;
+        $candidates = array_values(array_filter($family, static fn($m) => is_object($m) && (int) $m->id !== $target_id));
+        $payment_only_ids = array_values(array_diff(array_map('intval', wp_list_pluck($candidates, 'id')), $household_ids));
+        return [$candidates, $payment_only_ids];
     }
 
     /**

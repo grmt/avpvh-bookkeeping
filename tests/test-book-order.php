@@ -538,6 +538,41 @@ $wpdb->fee_items[902] = (object) ['id' => 902, 'member_id' => 1, 'year' => 2026,
 $open_html = $balance_sc->render();
 unset($wpdb->fee_items[902]);
 check(str_contains($open_html, '<td data-col="betalen">') && str_contains($open_html, 'id="avbk-pay-902"'), 'An open line has a checkbox in the Betalen column');
+
+// "Betaal ook voor" with avpvh-members 1.0.201+: an adult child elsewhere (Emma, 3) comes from
+// avpvh_mbrs_payment_family(), next to the household (Cas, 2). Of the child only open items show,
+// and the child's own page (?member_id=) stays closed. Without the function: the household only.
+$GLOBALS['test_household'][1] = [(object) ['id' => 2, 'first_name' => 'Cas', 'last_name' => 'Jansen']];
+check(AVBK_Balance_Shortcode::pay_also_candidates(1) === [$GLOBALS['test_household'][1], []], 'Without avpvh_mbrs_payment_family(): the household, nobody payment-only');
+if (true) {
+    /**
+     * Stand-in for avpvh-members' avpvh_mbrs_payment_family() (1.0.201, members PR #234):
+     * the member themself, get_extended_household(), plus active children at any age and
+     * address and those children's current partners. Keep in step with members when that changes.
+     */
+    function avpvh_mbrs_payment_family(int $member_id): array {
+        return $GLOBALS['test_family'][$member_id] ?? array_merge([AVPVH_DB::get_member($member_id)], AVPVH_DB::get_extended_household($member_id));
+    }
+}
+$emma = (object) ['id' => 3, 'first_name' => 'Emma', 'last_name' => 'Visser'];
+$GLOBALS['test_family'][1] = [$GLOBALS['wp_user_member'][42], $GLOBALS['test_household'][1][0], $emma];
+[$candidates, $payment_only] = AVBK_Balance_Shortcode::pay_also_candidates(1);
+check(array_map(fn($m) => (int) $m->id, $candidates) === [2, 3] && $payment_only === [3], 'With it: household and the child elsewhere, the member left out; only the child is payment-only');
+$wpdb->fee_items[903] = (object) ['id' => 903, 'member_id' => 3, 'year' => 2026, 'amount_due' => 12.0, 'type' => 'book', 'category' => '', 'activity_id' => 0, 'status' => 'open', 'created_at' => '2026-10-09 10:00:00'];
+$wpdb->fee_items[904] = (object) ['id' => 904, 'member_id' => 3, 'year' => 2026, 'amount_due' => 8.0, 'type' => 'book', 'category' => '', 'activity_id' => 0, 'status' => 'waived', 'created_at' => '2026-10-09 10:00:00'];
+$wpdb->fee_items[905] = (object) ['id' => 905, 'member_id' => 2, 'year' => 2026, 'amount_due' => 6.0, 'type' => 'book', 'category' => '', 'activity_id' => 0, 'status' => 'waived', 'created_at' => '2026-10-09 10:00:00'];
+$family_html = $balance_sc->render();
+check(str_contains($family_html, 'name="also[]" value="3"') && str_contains($family_html, 'name="also[]" value="2"'), 'Betaal ook voor offers the child elsewhere next to the household');
+$_GET = ['also' => ['3', '2', '77']];
+$family_html = $balance_sc->render();
+check(str_contains($family_html, 'id="avbk-pay-903"') && str_contains($family_html, 'Emma Visser</td>'), "The child's open item is in the combined view, under their name");
+check(substr_count($family_html, 'Kwijtgescholden</span>') === 1, "The child's waived item is left out; the household member's still shows");
+check(!str_contains($family_html, 'value="77"'), 'An also= outside the family does nothing');
+$_GET = ['member_id' => '3'];
+$child_page = $balance_sc->render();
+check(!str_contains($child_page, 'Emma Visser</h2>') && !str_contains($child_page, 'id="avbk-pay-903"'), "The child's own page stays closed: the viewer sees their own");
+$_GET = [];
+unset($GLOBALS['test_household'][1], $GLOBALS['test_family'][1], $wpdb->fee_items[903], $wpdb->fee_items[904], $wpdb->fee_items[905]);
 check(str_contains($profile_html, 'avbk-profile-book-card'), 'Member profile displays book order notification card');
 check(str_contains($profile_html, 'Jubileumboek:'), 'Profile card mentions Jubileumboek');
 check(str_contains($profile_html, '<span class="avbk-status-badge">Kwijtgescholden</span></td>'), 'Profile table shows the fee status, without a payment date when nothing is paid');
