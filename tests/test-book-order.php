@@ -567,6 +567,7 @@ $_GET = ['also' => ['3', '2', '77']];
 $family_html = $balance_sc->render();
 check(str_contains($family_html, 'id="avbk-pay-903"') && str_contains($family_html, 'Emma Visser</td>'), "The child's open item is in the combined view, under their name");
 check(substr_count($family_html, 'Kwijtgescholden</span>') === 2, "The child's settled item shows too, like the household member's");
+check(substr_count($family_html, 'data-filter-value="Kwijtgescholden"') === 2, 'The Status filter goes by the status alone, not the date shown next to it');
 check(!str_contains($family_html, 'value="77"'), 'An also= outside the family does nothing');
 $_GET = ['member_id' => '3'];
 $child_page = $balance_sc->render();
