@@ -177,6 +177,15 @@ reset_case();
 check(act('reply', '   ')->get_error_code() === 'empty_message' && !$mails, 'empty reply rejected');
 check(act('reply', 'Test', 'invalid')->get_error_code() === 'invalid_action' && !$mails, 'malformed request rejected');
 
+// With avpvh-members' address choice: the answer goes to the address the submitter chose, or a parent's with a line on whom it is for.
+require_once __DIR__ . '/fixtures/mail-address-stub.php';
+reset_case(); $chosen_address = [11 => ['email' => 'submitter.werk@example.test', 'via' => 'self', 'member_id' => 11, 'name' => 'Lid 11']];
+check(act('reply') === 'reply_sent' && $mails[0]['to'] === 'submitter.werk@example.test' && end($wpdb->events)['recipient_email'] === 'submitter.werk@example.test', 'reply goes to the chosen address and the history records it');
+reset_case(); $chosen_address = [11 => ['email' => 'ouder@example.test', 'via' => 'ouder', 'member_id' => 12, 'name' => 'Lid 12']];
+check(act('reply') === 'reply_sent' && $mails[0]['to'] === 'ouder@example.test' && str_starts_with($mails[0]['body'], 'Deze mail is voor Lid 11. We sturen hem naar jou als ouder'), 'via a parent: the answer says whom it is for');
+reset_case(); $chosen_address = [11 => null];
+check(act('reply')->get_error_code() === 'missing_email' && !$mails && !$wpdb->events, 'nobody reachable: the answer is not sent');
+reset_case(); $chosen_address = [];
 $handler = (new ReflectionClass(AVBK_Admin::class))->newInstanceWithoutConstructor();
 reset_case(); $valid_nonce = false;
 $_POST = ['id' => 1, 'dispute_action' => 'reply', 'message' => 'Fictief antwoord', 'request_key' => wp_generate_uuid4()];
