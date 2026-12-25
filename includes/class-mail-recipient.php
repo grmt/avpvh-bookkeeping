@@ -1,5 +1,5 @@
 <?php
-defined('ABSPATH') || exit;
+defined('ABSPATH') || exit; // @codeCoverageIgnore -- never reached in tests, which define ABSPATH.
 require_once __DIR__ . '/class-reminder-rules.php';
 
 /**
