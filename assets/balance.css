@@ -503,6 +503,12 @@
         border-bottom: 1px solid #ddd;
     }
 
+    /* A line the Lid or Status filter hides: display: grid above
+       outweighs the table's own tr[hidden] rule, so it would stay. */
+    .avbk-balance .avpvh-sortable-table tbody tr[hidden] {
+        display: none;
+    }
+
     /* Every line is its own grid, so the checkbox column gets a fixed
        width: otherwise amounts on lines with and without a checkbox
        don't line up. */
