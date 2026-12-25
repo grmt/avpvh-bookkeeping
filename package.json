@@ -1,15 +1,24 @@
 {
   "name": "avpvh-bookkeeping",
   "private": true,
-  "description": "Development tooling only: Vitest for the plugin's browser scripts in assets/. Nothing here is deployed.",
+  "description": "Development tooling only: Vitest for the plugin's browser scripts in assets/, Playwright for the member pages in a browser. Nothing here is deployed.",
   "license": "GPL-2.0-or-later",
   "type": "module",
   "scripts": {
-    "test": "vitest run"
+    "test": "vitest run",
+    "e2e:env:start": "wp-env start",
+    "e2e:env:stop": "wp-env stop",
+    "e2e:seed": "wp-env run cli wp eval-file wp-content/plugins/avpvh-bookkeeping/tests/e2e/seed.php",
+    "e2e:install-browser": "playwright install --with-deps chromium",
+    "test:e2e": "playwright test -c tests/e2e/playwright.config.cjs",
+    "test:e2e:headed": "playwright test -c tests/e2e/playwright.config.cjs --headed"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@vitest/coverage-v8": "^5.1.2",
+    "@wordpress/env": "^12.4.1",
     "jsdom": "^31.3.0",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wp-plugin-ci": "github:grmt/wp-plugin-ci#b652121df290c9dc89bfa30917071f7803e701aa"
   }
 }

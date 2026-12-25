@@ -1,0 +1,19 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/wp-env.json",
+	"phpVersion": "8.4",
+	"plugins": [],
+	"mappings": {
+		"wp-content/plugins/avpvh-bookkeeping": ".",
+		"wp-content/plugins/avpvh-members": "https://github.com/grmt/avpvh-members/archive/refs/heads/main.zip",
+		"wp-content/mu-plugins": "./tests/e2e/mu-plugins"
+	},
+	"port": 8892,
+	"config": {
+		"WP_DEBUG": false,
+		"AVPVH_JWT_SECRET": "wp-env-test-only-not-a-real-secret-0000"
+	},
+	"lifecycleScripts": {
+		"afterStart": "npx wp-env run cli wp plugin activate avpvh-members && npx wp-env run cli wp plugin activate avpvh-bookkeeping && npx wp-env run cli wp rewrite structure '/%postname%/' --hard"
+	},
+	"testsEnvironment": false
+}

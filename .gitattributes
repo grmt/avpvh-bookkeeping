@@ -16,3 +16,4 @@
 /package.json export-ignore
 /package-lock.json export-ignore
 /vitest.config.mjs export-ignore
+/.wp-env.json export-ignore

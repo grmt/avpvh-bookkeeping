@@ -135,3 +135,13 @@ jobs:
       # Vitest (tests/js) for the browser scripts in assets/, with coverage
       # for Codecov and SonarQube Cloud.
       vitest: true
+
+  # Playwright browser tests (tests/e2e) against a fresh WordPress from
+  # wp-env with avpvh-members, at desktop, phone and tablet size. Test data:
+  # tests/e2e/seed.php. Shared setup: grmt/wp-plugin-ci's e2e.yml and
+  # playwright/config.cjs (keep the commit in step with package.json).
+  e2e:
+    name: "Browser tests"
+    uses: grmt/wp-plugin-ci/.github/workflows/e2e.yml@b652121df290c9dc89bfa30917071f7803e701aa
+    with:
+      seed: npm run e2e:seed
