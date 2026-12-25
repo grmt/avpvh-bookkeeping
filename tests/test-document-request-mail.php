@@ -72,7 +72,7 @@ final class AVBK_DB {
     public static function get_all_disputes(): array { return [(object) ['id' => 3, 'member_id' => 71, 'submitted_by_member_id' => 71, 'subject' => 'Dubbele betaling', 'created_at' => '2026-10-11 08:00:00']]; }
     public static function get_returned_payment_candidates(object $tx): array { return []; }
     public static function find_member_id_by_iban(string $iban): ?int { return $iban === 'NL00TEST0000000001' ? 72 : null; }
-    public static function log_mail(array $row): void { $GLOBALS['logged_mails'][] = $row['kind']; }
+    public static function log_mail(array $row): void { $GLOBALS['logged_mails'][] = $row['kind']; $GLOBALS['logged_recipients'][] = $row['recipient']; }
 }
 require dirname(__DIR__) . '/includes/class-document-requests.php';
 require dirname(__DIR__) . '/includes/class-expenses.php';
@@ -142,6 +142,26 @@ check(str_contains(request(8, 71), 'explain_failed=request_failed'), 'An incomin
 $GLOBALS['save_fails'] = true;
 check(str_contains(request(6, 73), 'explain_failed=request_failed'), 'A request that is not saved is refused');
 check(in_array('document request: no_member', $GLOBALS['failures_logged'], true) && in_array('document request: not_saved', $GLOBALS['failures_logged'], true), 'Every refusal is logged');
+
+// With avpvh-members' address choice: the request goes to the chosen address, or a partner's with a line on whom it is for.
+require_once __DIR__ . '/fixtures/mail-address-stub.php';
+$GLOBALS['save_fails'] = false;
+$GLOBALS['mail_ok'] = true;
+AVBK_DB::$requests = [];
+$GLOBALS['mails'] = $GLOBALS['logged_recipients'] = [];
+$GLOBALS['chosen_address'][71] = ['email' => 'anna.werk@example.test', 'via' => 'self', 'member_id' => 71, 'name' => 'Anna Jansen'];
+check(str_contains(request(5, 71), 'document_requested=mailed') && ($GLOBALS['mails'][0]['to'] ?? '') === 'anna.werk@example.test' && $GLOBALS['logged_recipients'] === ['anna.werk@example.test'], 'The request goes to the chosen address and is logged with it');
+AVBK_DB::$requests = [];
+$GLOBALS['mails'] = [];
+$GLOBALS['chosen_address'][71] = ['email' => 'bram@example.test', 'via' => 'partner', 'member_id' => 72, 'name' => 'Bram Jansen'];
+request(5, 71);
+check(($GLOBALS['mails'][0]['to'] ?? '') === 'bram@example.test' && str_starts_with($GLOBALS['mails'][0]['body'] ?? '', "Deze mail is voor Anna Jansen. We sturen hem naar jou als partner"), 'Via a partner: the request says whom it is for');
+AVBK_DB::$requests = [];
+$GLOBALS['mails'] = [];
+$GLOBALS['chosen_address'][71] = null;
+check(str_contains(request(5, 71), 'document_requested=no_address') && $GLOBALS['mails'] === [], 'Nobody reachable: asked, not mailed');
+unset($GLOBALS['chosen_address'][71]);
+AVBK_DB::$requests = [];
 
 // The Uitgaven page
 AVBK_DB::$requests = [];

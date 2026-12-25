@@ -125,4 +125,27 @@ $url = call('balance_request_url', 1, $items);
 check(str_contains($url, '/leden/beheer/member-profile/?') && str_contains($url, 'member_id=1') && str_contains($url, 'also%5B0%5D=2') && str_ends_with($url, '#bijdrage'), 'the link names the member and the housemate');
 check(!str_contains(call('balance_request_url', 1, [$items[0]]), 'also'), 'without a housemate there is no also[]');
 
+// With avpvh-members' address choice: the credit mail goes to the chosen address, or a parent's with a line on whom it is for.
+require_once __DIR__ . '/fixtures/mail-address-stub.php';
+AVBK_DB::$sources = [9 => ['2026-10-07', 105.0, 70.0]];
+AVBK_DB::$allocations = [9 => [(object) ['fee_item_id' => 20, 'amount' => 35.0]]];
+$items = call('balance_selection_items', [10], $allowed);
+$settlement = call('settle_credit', 1, $items);
+$GLOBALS['mails'] = [];
+$GLOBALS['chosen_address'][1] = ['email' => 'piet@example.test', 'via' => 'ouder', 'member_id' => 5, 'name' => 'Piet Jansen'];
+call('mail_credit_applied', $member, $items, $settlement);
+[$to, , $body] = $GLOBALS['mails'][0] ?? ['', '', ''];
+check($to === 'piet@example.test', 'the credit mail goes to the parent the members plugin names');
+check(str_contains($body, '<p>Dag Anna,</p><p><em>Deze mail is voor Anna. We sturen hem naar jou als ouder, omdat we van Anna geen bruikbaar e-mailadres hebben.</em></p>'), 'the credit mail to a parent says whom it is for');
+$GLOBALS['mails'] = [];
+$GLOBALS['chosen_address'][1] = null;
+call('mail_credit_applied', $member, $items, $settlement);
+check($GLOBALS['mails'] === [], 'nobody reachable: no credit mail');
+
+// A payment request composed for a parent says whom it is for.
+$GLOBALS['chosen_address'][1] = ['email' => 'piet@example.test', 'via' => 'ouder', 'member_id' => 5, 'name' => 'Piet Jansen'];
+$addressed = AVBK_Reminder_Rules::addressed_member((object) ['id' => 1, 'first_name' => 'Anna']);
+$html = call('balance_request_mail_html', $addressed, call('balance_selection_items', [10, 11], $allowed), ['applied' => 0.0, 'sources' => [], 'left' => 0.0], 'https://example.test/');
+check($addressed->email === 'piet@example.test' && str_contains($html, '<p>Dag Anna,</p><p><em>Deze mail is voor Anna. We sturen hem naar jou als ouder'), 'a payment request to a parent says whom it is for');
+
 exit($failures ? 1 : 0);

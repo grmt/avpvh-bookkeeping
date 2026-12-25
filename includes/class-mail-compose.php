@@ -21,11 +21,12 @@ class AVBK_Mail_Compose implements AVBK_Component {
 
     /** Why "Verstuur" was refused, as shown on the page. */
     private const FAILURES = [
-        'empty_body'    => 'De mail is leeg. Zet er tekst in, of ga terug.',
-        'changed'       => 'De openstaande posten of het tegoed zijn intussen gewijzigd, dus deze mail klopt niet meer. Ga terug en maak het betaalverzoek opnieuw.',
-        'invalid_email' => 'Dit lid heeft geen geldig e-mailadres (meer).',
-        'no_order'      => 'De bestelling bestaat niet meer.',
-        'order_changed' => 'Het e-mailadres van de bestelling is intussen gewijzigd. Ga terug en verwerk de bestelling opnieuw.',
+        'empty_body'      => 'De mail is leeg. Zet er tekst in, of ga terug.',
+        'changed'         => 'De openstaande posten of het tegoed zijn intussen gewijzigd, dus deze mail klopt niet meer. Ga terug en maak het betaalverzoek opnieuw.',
+        'invalid_email'   => 'Dit lid heeft geen geldig e-mailadres (meer).',
+        'address_changed' => 'Het e-mailadres waar deze mail heen gaat is intussen gewijzigd. Ga terug en maak het betaalverzoek opnieuw.',
+        'no_order'        => 'De bestelling bestaat niet meer.',
+        'order_changed'   => 'Het e-mailadres van de bestelling is intussen gewijzigd. Ga terug en verwerk de bestelling opnieuw.',
     ];
 
     public function register(): void {
