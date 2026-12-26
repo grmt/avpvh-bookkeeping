@@ -9,7 +9,7 @@ sizes, CI workflow) is in [grmt/wp-plugin-ci](https://github.com/grmt/wp-plugin-
 |---|---|
 | `balance.spec.cjs` | The bijdrage page: Status filter, filtering on a phone, "Betaal ook voor" |
 | `seed.php` | Test data: a made-up family (Anna, Bram, Cas Jansen) and the page `/bijdrage/` |
-| `mu-plugins/avpvh-e2e.php` (+ `avpvh-e2e/`) | Test site only: the test login, and a directory without LDAP for avpvh-members |
+| `mu-plugins/avpvh-e2e.php` | Test site only: the test login |
 | `playwright.config.cjs` | Port 8892, login through the test endpoint |
 
 ## Run locally
@@ -24,6 +24,10 @@ npm run test:e2e -- --project=mobile
 npm run test:e2e:headed           # watch it in a browser window
 npm run e2e:env:stop
 ```
+
+wp-env keeps the avpvh-members download it fetched first. To test against
+the current `main` of avpvh-members, run `npx wp-env start --update`. CI
+always fetches it fresh.
 
 `seed.php` refuses any site that is not on localhost, and wipes and refills
 the members and bookkeeping tables. The site itself has no real data: test
