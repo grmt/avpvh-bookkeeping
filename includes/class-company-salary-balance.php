@@ -13,40 +13,11 @@ class AVBK_Company_Salary_Balance {
      */
     public static function at(int $company_id, string $date): array {
         $year = (int) substr($date, 0, 4); $month = substr($date, 0, 7);
-        $nets = []; $missing = [];
-        foreach ([$year - 1, $year] as $y) {
-            foreach (AVBK_Company_Payroll::documents($company_id, $y) as $doc) {
-                $period = substr($doc->document_period, 0, 7);
-                if ($doc->document_kind !== 'payslip' || $period > $month || array_key_exists($period, $nets)) {
-                    continue;
-                }
-                $nets[$period] = ($doc->amount_total ?? null) === null || $doc->amount_total === '' ? null : (int) round((float) $doc->amount_total * 100);
-                if ($nets[$period] === null) {
-                    $missing[] = $period;
-                }
-            }
-        }
-        ksort($nets); sort($missing);
+        [$nets, $missing] = self::nets($company_id, $year, $month);
         $recipient = self::recipient($company_id, $year);
         $first = $nets ? array_key_first($nets) . '-01' : null;
         [$transfers, $bank_until] = self::transfers($company_id, $recipient['iban'] ?? null, $first, $date);
-        $months = []; $carried = 0;
-        foreach ($nets as $period => $net) {
-            if ((int) substr($period, 0, 4) < $year) {
-                $carried += (int) $net;
-            } else {
-                $months[$period] = ['net_cents' => $net, 'paid_cents' => 0];
-            }
-        }
-        foreach ($transfers as $period => $cents) {
-            if ((int) substr($period, 0, 4) < $year) {
-                $carried -= $cents;
-            } else {
-                $months[$period] ??= ['net_cents' => null, 'paid_cents' => 0];
-                $months[$period]['paid_cents'] += $cents;
-            }
-        }
-        ksort($months);
+        [$months, $carried] = self::by_month($nets, $transfers, $year);
         $net = array_sum(array_map(fn($m) => (int) $m['net_cents'], $months));
         $paid = array_sum(array_column($months, 'paid_cents'));
         return [
@@ -55,6 +26,58 @@ class AVBK_Company_Salary_Balance {
             'bank_until' => $bank_until, 'missing' => $missing, 'slip_missing' => !array_key_exists($month, $nets),
             'recipient' => $recipient,
         ];
+    }
+
+    /**
+     * Net pay in cents per payslip month of last year and this one, up to
+     * $month (null when unknown), and the months whose net pay is unknown.
+     * Of several versions of a month's payslip the newest counts.
+     *
+     * @return array{0: array<string, ?int>, 1: list<string>}
+     */
+    private static function nets(int $company_id, int $year, string $month): array {
+        $nets = [];
+        foreach ([$year - 1, $year] as $y) {
+            foreach (AVBK_Company_Payroll::documents($company_id, $y) as $doc) {
+                $period = substr($doc->document_period, 0, 7);
+                if ($doc->document_kind === 'payslip' && $period <= $month && !array_key_exists($period, $nets)) {
+                    $nets[$period] = self::cents($doc->amount_total ?? null);
+                }
+            }
+        }
+        ksort($nets);
+        return [$nets, array_keys(array_filter($nets, fn($net) => $net === null))];
+    }
+
+    private static function cents($amount): ?int {
+        return $amount === null || $amount === '' ? null : (int) round((float) $amount * 100);
+    }
+
+    /**
+     * This year's months with their net pay and transfers, and the balance
+     * of the years before (positive: still owed).
+     *
+     * @return array{0: array<string, array{net_cents: ?int, paid_cents: int}>, 1: int}
+     */
+    private static function by_month(array $nets, array $transfers, int $year): array {
+        $months = []; $carried = 0; $this_year = (string) $year;
+        foreach ($nets as $period => $net) {
+            if (!str_starts_with($period, $this_year)) {
+                $carried += (int) $net;
+                continue;
+            }
+            $months[$period] = ['net_cents' => $net, 'paid_cents' => 0];
+        }
+        foreach ($transfers as $period => $cents) {
+            if (!str_starts_with($period, $this_year)) {
+                $carried -= $cents;
+                continue;
+            }
+            $months[$period] ??= ['net_cents' => null, 'paid_cents' => 0];
+            $months[$period]['paid_cents'] += $cents;
+        }
+        ksort($months);
+        return [$months, $carried];
     }
 
     /** The salary payment for what is due, for a QR code; null when nothing is due. */
@@ -112,26 +135,50 @@ class AVBK_Company_Salary_Balance {
      * $qr is the QR code's markup, shown when something is due.
      */
     public static function html(array $b, string $qr): string {
-        $eur = fn(int $cents) => '€ ' . number_format($cents / 100, 2, ',', '.');
-        $html = '<h3>Salaris</h3>';
+        return '<h3>Salaris</h3>' . self::headline($b, $qr) . self::table($b) . implode('', array_map(fn($note) => '<p>' . esc_html($note) . '</p>', self::notes($b)));
+    }
+
+    private static function eur(int $cents): string {
+        return '€ ' . number_format($cents / 100, 2, ',', '.');
+    }
+
+    /** What to do now: pay (with the QR), or nothing. */
+    private static function headline(array $b, string $qr): string {
         $payment = self::payment($b);
         if ($payment) {
-            $html .= '<p><strong>Nu te betalen: ' . esc_html($eur($b['due_cents'])) . '</strong><br>Ontvanger: ' . esc_html($payment['name']) . '<br>IBAN: ' . esc_html($payment['iban']) . '<br>Omschrijving: ' . esc_html($payment['reference']) . '</p>' . $qr;
-        } elseif ($b['due_cents'] < 0) {
-            $html .= '<p><strong>Niets betalen.</strong> Er is al ' . esc_html($eur(-$b['due_cents'])) . ' meer overgemaakt dan het netto loon tot en met ' . esc_html($b['month']) . '. Dat wordt verrekend met de volgende salarissen.</p>';
-        } elseif ($b['due_cents'] > 0) {
-            $html .= '<p><strong>Nog te betalen: ' . esc_html($eur($b['due_cents'])) . '.</strong> De salarisrekening is niet bekend, dus er is geen QR-code.</p>';
-        } else {
-            $html .= '<p><strong>Niets betalen.</strong> Het salaris tot en met ' . esc_html($b['month']) . ' is precies betaald.</p>';
+            return '<p><strong>Nu te betalen: ' . esc_html(self::eur($b['due_cents'])) . '</strong><br>Ontvanger: ' . esc_html($payment['name']) . '<br>IBAN: ' . esc_html($payment['iban']) . '<br>Omschrijving: ' . esc_html($payment['reference']) . '</p>' . $qr;
         }
-        $html .= '<table cellpadding="4" style="border-collapse:collapse"><thead><tr><th align="left">Maand</th><th align="right">Netto loon</th><th align="right">Overgemaakt</th></tr></thead><tbody>';
-        if ($b['carried_cents'] !== 0) {
-            $html .= '<tr><td>Saldo uit ' . esc_html((string) ($b['year'] - 1)) . '</td><td align="right" colspan="2">' . esc_html($b['carried_cents'] > 0 ? $eur($b['carried_cents']) . ' nog te betalen' : $eur(-$b['carried_cents']) . ' te veel betaald') . '</td></tr>';
+        if ($b['due_cents'] > 0) {
+            return '<p><strong>Nog te betalen: ' . esc_html(self::eur($b['due_cents'])) . '.</strong> De salarisrekening is niet bekend, dus er is geen QR-code.</p>';
+        }
+        if ($b['due_cents'] < 0) {
+            return '<p><strong>Niets betalen.</strong> Er is al ' . esc_html(self::eur(-$b['due_cents'])) . ' meer overgemaakt dan het netto loon tot en met ' . esc_html($b['month']) . '. Dat wordt verrekend met de volgende salarissen.</p>';
+        }
+        return '<p><strong>Niets betalen.</strong> Het salaris tot en met ' . esc_html($b['month']) . ' is precies betaald.</p>';
+    }
+
+    /** Net pay and transfers per month of this year, with the year's totals. */
+    private static function table(array $b): string {
+        $html = '<table cellpadding="4" style="border-collapse:collapse"><thead><tr><th align="left">Maand</th><th align="right">Netto loon</th><th align="right">Overgemaakt</th></tr></thead><tbody>';
+        if ($b['carried_cents'] > 0) {
+            $html .= self::carried_row($b['year'] - 1, self::eur($b['carried_cents']) . ' nog te betalen');
+        } elseif ($b['carried_cents'] < 0) {
+            $html .= self::carried_row($b['year'] - 1, self::eur(-$b['carried_cents']) . ' te veel betaald');
         }
         foreach ($b['months'] as $period => $m) {
-            $html .= '<tr><td>' . esc_html($period) . '</td><td align="right">' . esc_html($m['net_cents'] === null ? 'onbekend' : $eur($m['net_cents'])) . '</td><td align="right">' . esc_html($m['paid_cents'] ? $eur($m['paid_cents']) : '–') . '</td></tr>';
+            $net = $m['net_cents'] === null ? 'onbekend' : self::eur($m['net_cents']);
+            $paid = $m['paid_cents'] ? self::eur($m['paid_cents']) : '–';
+            $html .= '<tr><td>' . esc_html($period) . '</td><td align="right">' . esc_html($net) . '</td><td align="right">' . esc_html($paid) . '</td></tr>';
         }
-        $html .= '</tbody><tfoot><tr><th align="left">Totaal ' . esc_html((string) $b['year']) . '</th><th align="right">' . esc_html($eur($b['net_cents'])) . '</th><th align="right">' . esc_html($eur($b['paid_cents'])) . '</th></tr></tfoot></table>';
+        return $html . '</tbody><tfoot><tr><th align="left">Totaal ' . esc_html((string) $b['year']) . '</th><th align="right">' . esc_html(self::eur($b['net_cents'])) . '</th><th align="right">' . esc_html(self::eur($b['paid_cents'])) . '</th></tr></tfoot></table>';
+    }
+
+    private static function carried_row(int $year, string $text): string {
+        return '<tr><td>Saldo uit ' . esc_html((string) $year) . '</td><td align="right" colspan="2">' . esc_html($text) . '</td></tr>';
+    }
+
+    /** What the figures leave out: a payslip not yet in or without net pay, bank data that is old. */
+    private static function notes(array $b): array {
         $notes = [];
         if ($b['slip_missing']) {
             $notes[] = 'De loonstrook van ' . $b['month'] . ' is nog niet binnen en telt nog niet mee.';
@@ -139,17 +186,16 @@ class AVBK_Company_Salary_Balance {
         if ($b['missing']) {
             $notes[] = 'Van de loonstrook van ' . implode(', ', $b['missing']) . ' is het netto bedrag onbekend; die telt niet mee.';
         }
-        if ($b['bank_until'] === null || $b['bank_until'] < $b['month'] . '-01') {
-            $notes[] = 'Let op: de bankgegevens lopen ' . ($b['bank_until'] ? 'tot en met ' . $b['bank_until'] : 'nog nergens') . '. Lees eerst een nieuwe bank-CSV in, anders mist dit overzicht recente overboekingen.';
+        if ($b['bank_until'] === null) {
+            $notes[] = 'Let op: er zijn nog geen bankgegevens. Lees eerst een bank-CSV in, anders mist dit overzicht de overboekingen.';
+        } elseif ($b['bank_until'] < $b['month'] . '-01') {
+            $notes[] = 'Let op: de bankgegevens lopen tot en met ' . $b['bank_until'] . '. Lees eerst een nieuwe bank-CSV in, anders mist dit overzicht recente overboekingen.';
         } else {
             $notes[] = 'Bankgegevens tot en met ' . $b['bank_until'] . '; een overboeking daarna telt nog niet mee.';
         }
         if ($b['recipient']) {
             $notes[] = 'Elke overboeking naar ' . $b['recipient']['iban'] . ' telt als salaris.';
         }
-        foreach ($notes as $note) {
-            $html .= '<p>' . esc_html($note) . '</p>';
-        }
-        return $html;
+        return $notes;
     }
 }

@@ -731,7 +731,7 @@ try {
     $payroll_snapshot = AVBK_Company_Report::get(1, 2026, 3);
     $payroll_pdf = base64_encode("%PDF-1.4\n% Synthetic payroll document A\n%%EOF\n");
     $tax_pdf = base64_encode("%PDF-1.4\n% Synthetic payroll document B\n%%EOF\n");
-    $payslip = ['kind' => 'payslip', 'period' => '2026-10'];
+    $payslip = ['kind' => 'payslip', 'period' => '2026-10', 'amount_cents' => 85635];
     $payroll_tax = ['kind' => 'payroll_tax', 'period' => '2026-10'];
     $payslip_id = AVBK_Company_Documents::import_mail(1, 'October payslip', 'payslip.pdf', $payroll_pdf, $payslip);
     $payroll_tax_id = AVBK_Company_Documents::import_mail(1, 'October wage tax statement', 'payroll-tax.pdf', $tax_pdf, $payroll_tax);
@@ -806,8 +806,13 @@ try {
     company_check(AVBK_Company_Payroll_Automation::paid(1, $wrong_ref) === null, 'same amount with another tax reference remains unpaid');
     $digest = AVBK_Company_Payroll_Automation::reminder(1, '2026-11-27');
     $digest_html = AVBK_Company_Payroll_Automation::html($digest);
-    company_check($digest['holds'] === [] && !str_contains($digest_html, 'src="cid:'), 'paid tax does not appear as a payment QR, and salary is no longer held per payslip');
-    company_check($digest['salary']['missing'] === ['2026-10'] && str_contains($digest_html, 'netto bedrag onbekend'), 'a payslip without a net pay is named in the reminder and does not count');
+    company_check($digest['holds'] === [] && !str_contains($digest_html, 'src="cid:avbk-payroll-0"'), 'paid tax does not appear as a payment QR, and salary is no longer held per payslip');
+    company_check(AVBK_Company_Documents::document(1, $payslip_id)->amount_total === '856.35', 'the mail collector stores the payslip net pay it read');
+    // The synthetic salary account is the company's own, so the 43.00 tax payment counts as transferred.
+    company_check($digest['salary']['due_cents'] === 81335 && str_contains($digest_html, 'src="cid:avbk-payroll-salary"'), 'the salary still due gets a QR in the reminder');
+    // Salary paid up, so the sent reminder carries no QR image.
+    $salary_paid = clone $tax_payment; $salary_paid->amount = '813.35'; $salary_paid->description = 'Salaris oktober'; $salary_paid->transaction_date = '2026-11-03';
+    $wpdb->transactions[] = $salary_paid;
     $first_send = AVBK_Company_Payroll_Automation::send(1);
     company_check($first_send === 'sent' && count($GLOBALS['test_mails']) === 1 && $GLOBALS['test_mails'][0]['recipient'] === 'owner@example.test', 'scheduled reminder uses the configured recipient');
     company_check(AVBK_Company_Payroll_Automation::send(1) === 'already_sent' && count($GLOBALS['test_mails']) === 1, 'repeated monthly runs do not send duplicate reminders');

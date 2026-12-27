@@ -13,6 +13,12 @@ function home_url($path = ''): string { return 'https://example.test' . $path; }
 function get_option(string $name, $default = false) { return $GLOBALS['options'][$name] ?? $default; }
 function update_option(string $name, $value, $autoload = null): bool { $GLOBALS['options'][$name] = $value; return true; }
 function get_current_user_id(): int { return 1; }
+function add_option($name, $value, $unused = '', $autoload = null): bool { if (get_option($name) !== false) return false; return update_option($name, $value); }
+function add_action($hook, $callback): void {}
+function remove_action($hook, $callback): void {}
+function wp_tempnam($name) { return tempnam(sys_get_temp_dir(), 'avbk-salary-test-'); }
+function wp_delete_file($path): void { unlink($path); }
+function wp_mail($recipient, $subject, $html, $headers): bool { $GLOBALS['mails'][] = compact('recipient', 'html'); return true; }
 function wp_date(string $format): string { return $format === 'Y' ? '2026' : '2026-12-27'; }
 function admin_url($path): string { return 'https://example.test/wp-admin/' . $path; }
 function add_query_arg($args, $url): string { return $url . '?' . http_build_query($args); }
@@ -39,6 +45,7 @@ class AVBK_Company_Documents {
 class AVBK_QR {
     public static function epc_payload_to(string $iban, string $name, float $amount, string $reference, bool $structured): string { return "EPC\n$iban\n" . number_format($amount, 2, '.', '') . "\n$reference"; }
     public static function svg(string $payload): string { return '<svg data-payload="' . esc_attr($payload) . '"></svg>'; }
+    public static function png(?string $payload): ?string { return $payload === null ? null : 'PNG:' . $payload; }
 }
 class AVBK_Bank_Import_Layout {
     public static function parse_date(string $value, string $format) { return \DateTimeImmutable::createFromFormat('!' . $format, $value) ?: null; }
@@ -48,6 +55,7 @@ class Salary_Balance_DB {
     public string $prefix = 'wp_';
     public array $documents = [];
     public array $transactions = [];
+    public bool $fail_update = false;
     public function prepare(string $sql, ...$args): array { return [$sql, $args]; }
     public function get_results(array $query): array {
         [$sql, $args] = $query;
@@ -61,6 +69,7 @@ class Salary_Balance_DB {
         return array_values($docs);
     }
     public function update(string $table, array $row, array $where) {
+        if ($this->fail_update) return false;
         foreach ($this->documents as $doc) {
             if ($doc->id === $where['id'] && $doc->company_id === $where['company_id']) {
                 foreach ($row as $key => $value) $doc->$key = $value;
@@ -149,6 +158,23 @@ $GLOBALS['wpdb']->documents = [(object) ['id' => 50, 'company_id' => 2, 'documen
 $b = AVBK_Company_Salary_Balance::at(2, '2026-01-27');
 salary_check($b['carried_cents'] === 85635 && $b['due_cents'] === 85635 && $b['paid_cents'] === 85635, 'an unpaid December carries over into the next year');
 salary_check(str_contains(AVBK_Company_Salary_Balance::html($b, ''), 'Saldo uit 2025'), 'the mail shows the balance from last year');
+$GLOBALS['wpdb']->transactions[] = (object) ['id' => 9, 'company_id' => 2, 'direction' => 'out', 'transaction_date' => '2025-12-30', 'amount' => '1000.00', 'counterparty_iban' => SALARY_IBAN, 'description' => 'sal'];
+$b = AVBK_Company_Salary_Balance::at(2, '2026-01-27');
+salary_check($b['carried_cents'] === -14365 && str_contains(AVBK_Company_Salary_Balance::html($b, ''), '€ 143,65 te veel betaald'), 'paid ahead last year carries over as paid too much');
+
+// Without a salary account on file nothing counts as paid, and the mail cannot offer a QR.
+salary_db([['2026-01-30', '856.35', SALARY_IBAN]]);
+unset($GLOBALS['options']['avbk_company_payroll_payments_2_2026']);
+$b = AVBK_Company_Salary_Balance::at(2, '2026-01-31');
+salary_check($b['recipient'] === null && $b['paid_cents'] === 0 && AVBK_Company_Salary_Balance::payment($b) === null, 'without a salary account no transfer counts and there is no payment');
+salary_check(str_contains(AVBK_Company_Salary_Balance::html($b, ''), 'De salarisrekening is niet bekend'), 'the mail says what is due and why there is no QR');
+
+salary_db([]);
+salary_check(str_contains(AVBK_Company_Salary_Balance::html(AVBK_Company_Salary_Balance::at(2, '2026-01-31'), ''), 'er zijn nog geen bankgegevens'), 'without bank data the mail asks to import a bank CSV first');
+
+// Exactly paid.
+salary_db([['2026-01-30', '856.35', SALARY_IBAN]]);
+salary_check(str_contains(AVBK_Company_Salary_Balance::html(AVBK_Company_Salary_Balance::at(2, '2026-01-31'), ''), 'precies betaald'), 'exactly paid: nothing to pay');
 
 // The net pay is stored on the payslip, and payslips without it are found for the collector.
 $db = salary_db([], '2026-07');
@@ -159,6 +185,9 @@ $db->documents[] = (object) ['id' => 99, 'company_id' => 2, 'document_kind' => '
 salary_reject(fn() => AVBK_Company_Payroll::set_payslip_net(2, 99, 4300), 'a net pay cannot be stored on a wage-tax statement');
 salary_reject(fn() => AVBK_Company_Payroll::set_payslip_net(2, 7, 0), 'a net pay must be positive');
 salary_reject(fn() => AVBK_Company_Payroll::set_payslip_net(1, 7, 85635), 'a net pay cannot be stored on another company\'s payslip');
+$db->fail_update = true;
+salary_reject(fn() => AVBK_Company_Payroll::set_payslip_net(2, 7, 85635), 'a failed database write is reported');
+$db->fail_update = false;
 $GLOBALS['can_import'] = false;
 salary_reject(fn() => AVBK_Company_Payroll::set_payslip_net(2, 7, 85635), 'only someone who may import stores a net pay');
 $GLOBALS['can_import'] = true;
@@ -177,6 +206,28 @@ $GLOBALS['options']['avbk_payroll_automation_2'] = ['enabled' => true, 'recipien
 $reminder = AVBK_Company_Payroll_Automation::reminder(2, '2026-12-27');
 salary_check(AVBK_Company_Payroll_Automation::to_pay($reminder) === [], 'paid ahead with the wage tax paid: no QR at all');
 salary_check(str_contains(AVBK_Company_Payroll_Automation::html($reminder), 'Geen loonheffing te betalen'), 'the mail says there is no wage tax to pay');
+
+// Sending: a QR image for the salary due and one for the unpaid wage tax; the files are removed afterwards.
+salary_db(array_slice($ahead, 0, 12));
+$GLOBALS['options']['avbk_payroll_automation_2'] = ['enabled' => true, 'recipient' => 'owner@example.test', 'day' => 1, 'hour' => 0];
+$before = glob(sys_get_temp_dir() . '/avbk-salary-test-*');
+salary_check(AVBK_Company_Payroll_Automation::send(2) === 'sent' && count($GLOBALS['mails']) === 1, 'the reminder is sent');
+$sent = array_values(array_filter($GLOBALS['options'], fn($v, $k) => str_starts_with($k, 'avbk_payroll_reminder_2_'), ARRAY_FILTER_USE_BOTH))[0];
+salary_check($sent['state'] === 'sent' && $sent['qr_count'] >= 1 && str_contains($GLOBALS['mails'][0]['html'], 'cid:avbk-payroll-salary'), 'the sent reminder carries the salary QR');
+salary_check(glob(sys_get_temp_dir() . '/avbk-salary-test-*') === $before, 'the QR files are removed after sending');
+
+// A wage tax under review is shown as such, without a QR.
+salary_db($ahead);
+$GLOBALS['options']['avbk_payroll_automation_2'] = ['enabled' => true, 'recipient' => 'owner@example.test', 'day' => 27, 'hour' => 9];
+$GLOBALS['options']['avbk_company_payroll_payments_2_2026']['2026-11'] = [['kind' => 'payroll_tax', 'document_id' => 98, 'iban' => TAX_IBAN, 'name' => 'Belastingdienst', 'reference' => '5555666677778888', 'amount_cents' => 4300, 'due_date' => '2026-12-31', 'state' => 'review', 'note' => 'Nieuwe bron']];
+$reminder = AVBK_Company_Payroll_Automation::reminder(2, '2026-12-27');
+salary_check(count($reminder['holds']) === 1 && str_contains(AVBK_Company_Payroll_Automation::html($reminder), 'Eerst afstemmen · 2026-11'), 'a wage tax under review is held in the mail');
+
+// No payslips at all: the salary page shows no balance.
+salary_db([]);
+$GLOBALS['wpdb']->documents = [];
+ob_start(); avbk_render_company_payments(['company' => AVBK_Companies::company(2), 'company_id' => 2, 'year' => 2026]); $empty = ob_get_clean();
+salary_check(!str_contains($empty, 'avbk-salary-balance'), 'without payslips the salary page shows no salary balance');
 
 // The salary page: the balance with its QR, wage-tax cards, and no salary card per payslip.
 salary_db(array_slice($ahead, 0, 12));

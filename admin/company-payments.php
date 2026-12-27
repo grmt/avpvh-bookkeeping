@@ -62,7 +62,12 @@ function avbk_render_company_salary_balance(object $company, int $company_id, in
     $payment = AVBK_Company_Salary_Balance::payment($balance);
     $payload = $payment ? AVBK_Company_Payroll::payload($payment) : null;
     $svg = $payload ? AVBK_QR::svg($payload) : null;
-    $qr = $svg ? '<div class="avbk-payroll-qr">' . $svg . '</div>' : ($payload ? '<p>De QR-code kon niet worden gegenereerd. Gebruik de betaalgegevens hierboven.</p>' : '');
+    $qr = '';
+    if ($svg) {
+        $qr = '<div class="avbk-payroll-qr">' . $svg . '</div>';
+    } elseif ($payload) {
+        $qr = '<p>De QR-code kon niet worden gegenereerd. Gebruik de betaalgegevens hierboven.</p>';
+    }
 ?>
 <section class="avbk-company-card avbk-salary-balance">
     <p>Stand op <?php echo esc_html($date); ?>. Betaal vanaf de rekening van <?php echo esc_html($company->name . ' (' . $company->iban . ')'); ?>.</p>
