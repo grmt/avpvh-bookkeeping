@@ -145,16 +145,17 @@ class AVBK_Company_Salary_Balance {
     /** What to do now: pay (with the QR), or nothing. */
     private static function headline(array $b, string $qr): string {
         $payment = self::payment($b);
+        $due = esc_html(self::eur(abs($b['due_cents'])));
         if ($payment) {
-            return '<p><strong>Nu te betalen: ' . esc_html(self::eur($b['due_cents'])) . '</strong><br>Ontvanger: ' . esc_html($payment['name']) . '<br>IBAN: ' . esc_html($payment['iban']) . '<br>Omschrijving: ' . esc_html($payment['reference']) . '</p>' . $qr;
+            $html = '<p><strong>Nu te betalen: ' . $due . '</strong><br>Ontvanger: ' . esc_html($payment['name']) . '<br>IBAN: ' . esc_html($payment['iban']) . '<br>Omschrijving: ' . esc_html($payment['reference']) . '</p>' . $qr;
+        } elseif ($b['due_cents'] > 0) {
+            $html = '<p><strong>Nog te betalen: ' . $due . '.</strong> De salarisrekening is niet bekend, dus er is geen QR-code.</p>';
+        } elseif ($b['due_cents'] < 0) {
+            $html = '<p><strong>Niets betalen.</strong> Er is al ' . $due . ' meer overgemaakt dan het netto loon tot en met ' . esc_html($b['month']) . '. Dat wordt verrekend met de volgende salarissen.</p>';
+        } else {
+            $html = '<p><strong>Niets betalen.</strong> Het salaris tot en met ' . esc_html($b['month']) . ' is precies betaald.</p>';
         }
-        if ($b['due_cents'] > 0) {
-            return '<p><strong>Nog te betalen: ' . esc_html(self::eur($b['due_cents'])) . '.</strong> De salarisrekening is niet bekend, dus er is geen QR-code.</p>';
-        }
-        if ($b['due_cents'] < 0) {
-            return '<p><strong>Niets betalen.</strong> Er is al ' . esc_html(self::eur(-$b['due_cents'])) . ' meer overgemaakt dan het netto loon tot en met ' . esc_html($b['month']) . '. Dat wordt verrekend met de volgende salarissen.</p>';
-        }
-        return '<p><strong>Niets betalen.</strong> Het salaris tot en met ' . esc_html($b['month']) . ' is precies betaald.</p>';
+        return $html;
     }
 
     /** Net pay and transfers per month of this year, with the year's totals. */
