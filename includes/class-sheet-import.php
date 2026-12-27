@@ -288,9 +288,7 @@ class AVBK_Sheet_Import {
                 if ($amount > 0) {
                     AVBK_DB::upsert_event_fee_item((int) $member->id, $description, $amount, $activity_id);
                 }
-                if ($attendee['newsletter'] !== null) {
-                    AVPVH_DB::set_member_flag_by_slug((int) $member->id, 'nieuwsbrief', true);
-                }
+                self::opt_in_newsletter((int) $member->id, $attendee['newsletter'] === true);
                 $matched[] = [
                     'name'        => $attendee['name'],
                     'email'       => $attendee['email'],
@@ -581,6 +579,17 @@ class AVBK_Sheet_Import {
         return !preg_match('/^(?:nee|no|niet|n|0|false)(?:$|[\s,.;:!])/i', $normalized);
     }
 
+    /**
+     * A sign-up's yes to the newsletter switches the member's 'nieuwsbrief'
+     * flag on. Nothing here switches it off: that is the member's own
+     * choice, on their profile, and a re-import must not undo it.
+     */
+    public static function opt_in_newsletter(int $member_id, bool $yes): void {
+        if ($yes) {
+            AVPVH_DB::set_member_flag_by_slug($member_id, 'nieuwsbrief', true);
+        }
+    }
+
     /** Someone who answered "Nee" on attendance still gets their newsletter opt-in applied when matched. */
     private static function apply_non_attendee_newsletter(array $attendee, array $config, array $matching_activity_ids): void {
         if ($attendee['newsletter'] === null) {
@@ -589,7 +598,7 @@ class AVBK_Sheet_Import {
         $member = self::find_match($attendee['name'], $attendee['email'], $matching_activity_ids)
             ?? self::find_saved_match($config, $attendee['name'], $attendee['email']);
         if ($member) {
-            AVPVH_DB::set_member_flag_by_slug((int) $member->id, 'nieuwsbrief', true);
+            self::opt_in_newsletter((int) $member->id, true);
         }
     }
 

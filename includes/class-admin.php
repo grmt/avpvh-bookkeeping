@@ -1103,10 +1103,7 @@ class AVBK_Admin implements AVBK_Component {
                     AVBK_DB::upsert_event_fee_item($member_id, AVPVH_DB::get_activity($activity_id)->name ?? 'Activiteit', $amount, $activity_id);
                 }
             }
-            // A sign-up's newsletter answer only switches the flag on; switching it off is the member's own choice.
-            if (($_POST['newsletter'] ?? '') === '1') {
-                AVPVH_DB::set_member_flag_by_slug($member_id, 'nieuwsbrief', true);
-            }
+            AVBK_Sheet_Import::opt_in_newsletter($member_id, ($_POST['newsletter'] ?? '') === '1');
             $linked = true;
             $this->remove_sheet_review_entry($activity_id, $source_name, $source_email, sanitize_text_field(wp_unslash($_POST['source_timestamp'] ?? '')));
         }

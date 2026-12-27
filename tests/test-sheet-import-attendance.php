@@ -181,4 +181,10 @@ foreach ([[true, true], [false, false], [null, false]] as [$answer, $expected]) 
     check(str_contains($hidden, 'name="newsletter" value="1"') === $expected && !str_contains($hidden, 'value="0"'), 'Hidden newsletter field for answer ' . var_export($answer, true) . ' only says yes');
 }
 
+AVPVH_DB::$flags = [];
+AVBK_Sheet_Import::opt_in_newsletter(10, false);
+check(AVPVH_DB::$flags === [], 'Linking by hand without a yes leaves the flag as it is');
+AVBK_Sheet_Import::opt_in_newsletter(10, true);
+check(AVPVH_DB::$flags === [10 => ['nieuwsbrief' => true]], 'Linking by hand with a yes switches the flag on');
+
 exit($failures ? 1 : 0);
