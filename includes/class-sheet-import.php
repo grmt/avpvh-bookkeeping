@@ -29,7 +29,7 @@ defined('ABSPATH') || exit;
  *   'attendance_column' => optional column letter for a "Ben je erbij?" question —
  *                          rows with an explicit negative ("Nee"/"No") skip
  *                          participation and fee creation while still applying
- *                          any configured newsletter answer for a matched member
+ *                          a configured newsletter opt-in for a matched member
  *   'match_activity_id' => optional related activity whose participants may
  *                          disambiguate a first-name-only source value
  *   'price_per_person'  => float, a flat amount charged to everyone matched (e.g. a congress ticket)
@@ -44,15 +44,14 @@ defined('ABSPATH') || exit;
  *                   different amount (e.g. a drankrekening: each camper's
  *                   own drink total) rather than one shared ticket price
  *       'newsletter' => column letter for a nieuwsbrief-opt-in question
- *                   (optional) — when set, every matched attendee's
- *                   answer is written straight onto their member record
- *                   as the existing 'nieuwsbrief' kenmerk (see
- *                   AVPVH_DB::set_member_flag_by_slug()), the same flag
- *                   the self-service profile-page checkbox uses. Left
- *                   blank (not configured) never touches the flag at
- *                   all — only set it when the Form actually asked the
- *                   question, never defaulted to "no" for every other
- *                   activity's sign-ups.
+ *                   (optional) — when set, a matched attendee who
+ *                   answered yes gets the existing 'nieuwsbrief' kenmerk
+ *                   switched on (see AVPVH_DB::set_member_flag_by_slug()),
+ *                   the same flag the self-service profile-page checkbox
+ *                   uses. A "Nee" or blank answer changes nothing: only
+ *                   the member switches the flag off, on their profile,
+ *                   so a re-import never undoes that choice. Left blank
+ *                   (not configured) never touches the flag at all.
  *   'header_cache'      => [letter => header text, ...] from the most recent
  *                          successful fetch/upload — lets the settings page
  *                          show real column headings even for a file-upload
@@ -290,7 +289,7 @@ class AVBK_Sheet_Import {
                     AVBK_DB::upsert_event_fee_item((int) $member->id, $description, $amount, $activity_id);
                 }
                 if ($attendee['newsletter'] !== null) {
-                    AVPVH_DB::set_member_flag_by_slug((int) $member->id, 'nieuwsbrief', $attendee['newsletter']);
+                    AVPVH_DB::set_member_flag_by_slug((int) $member->id, 'nieuwsbrief', true);
                 }
                 $matched[] = [
                     'name'        => $attendee['name'],
@@ -545,7 +544,8 @@ class AVBK_Sheet_Import {
                 // null (column not configured for this slot) must stay
                 // distinct from false (configured, and this person said
                 // no) — only the former means "don't touch the flag".
-                'newsletter' => $newsletter_column !== '' ? self::parse_newsletter_answer(self::cell($cells, $newsletter_column)) : null,
+                // true for a yes, null otherwise: an answer only ever switches the flag on.
+                'newsletter' => $newsletter_column !== '' && self::wants_newsletter(self::cell($cells, $newsletter_column)) ? true : null,
                 'registered_at'   => $registered_at,
                 'source_timestamp' => $source_timestamp,
             ];
@@ -562,7 +562,7 @@ class AVBK_Sheet_Import {
      * that isn't blank or an explicit negative counts as "yes", so a
      * checkbox's own custom label is never mistaken for "no".
      */
-    private static function parse_newsletter_answer(string $raw): bool {
+    private static function wants_newsletter(string $raw): bool {
         $normalized = strtolower(remove_accents(trim($raw)));
         $negative = ['', 'nee', 'no', 'n', 'nvt', 'n.v.t.', '0', 'false'];
         return !in_array($normalized, $negative, true);
@@ -589,7 +589,7 @@ class AVBK_Sheet_Import {
         $member = self::find_match($attendee['name'], $attendee['email'], $matching_activity_ids)
             ?? self::find_saved_match($config, $attendee['name'], $attendee['email']);
         if ($member) {
-            AVPVH_DB::set_member_flag_by_slug((int) $member->id, 'nieuwsbrief', $attendee['newsletter']);
+            AVPVH_DB::set_member_flag_by_slug((int) $member->id, 'nieuwsbrief', true);
         }
     }
 

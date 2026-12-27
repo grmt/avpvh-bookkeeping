@@ -261,7 +261,7 @@ function avbk_render_activity_sheet_source($activity_id, $config, $import_result
             <?php avbk_render_activity_column_mapping($config, $sheet_headers); ?>
             <p class="description">
                 Vul een "Bedrag"-kolom alleen in als het bedrag per persoon verschilt (bijv. een drankrekening) — anders het vaste bedrag hierboven gebruiken.
-                Vul een "Nieuwsbrief"-kolom alleen in als het formulier een nieuwsbrief-vraag bevat &mdash; het antwoord wordt dan rechtstreeks als kenmerk "nieuwsbrief" op het gekoppelde lid gezet.
+                Vul een "Nieuwsbrief"-kolom alleen in als het formulier een nieuwsbrief-vraag bevat &mdash; wie &ldquo;Ja&rdquo; antwoordt (of het vakje aanvinkt), krijgt dan het kenmerk "nieuwsbrief". &ldquo;Nee&rdquo; of leeg verandert niets: alleen het lid zelf zet het kenmerk uit, op het profiel.
             </p>
             <?php submit_button($config['sheet_url'] ? 'Instellingen opslaan en Google Sheet opnieuw verwerken' : 'Instellingen opslaan'); ?>
         </form>
@@ -453,7 +453,7 @@ function avbk_render_activity_sheet_settings($config, $sheet_headers, $activitie
                         <?php else : ?>
                             <input type="text" id="attendance_column" name="attendance_column" value="<?php echo esc_attr($config['attendance_column'] ?? ''); ?>" style="width:5em" placeholder="bijv. D">
                         <?php endif; ?>
-                        <p class="description">Voor formulieren met een vraag als &ldquo;Ben je erbij?&rdquo;: rijen met &ldquo;Nee&rdquo; worden niet als deelnemer of bijdrage geïmporteerd (een eventuele nieuwsbrief-voorkeur wordt wel bijgewerkt).</p>
+                        <p class="description">Voor formulieren met een vraag als &ldquo;Ben je erbij?&rdquo;: rijen met &ldquo;Nee&rdquo; worden niet als deelnemer of bijdrage geïmporteerd (een &ldquo;Ja&rdquo; op de nieuwsbrief zet het kenmerk wel aan).</p>
                     </td>
                 </tr>
                 <tr>
@@ -657,8 +657,8 @@ function avbk_render_activity_unmatched_person($person, $activity_id): void {
 
 /** Newsletter choice and camp days of an unmatched row, as hidden fields. */
 function avbk_render_activity_person_extra_fields($person): void {
-    if (array_key_exists('newsletter', $person) && $person['newsletter'] !== null) : ?>
-                                <input type="hidden" name="newsletter" value="<?php echo $person['newsletter'] ? '1' : '0'; ?>">
+    if (!empty($person['newsletter'])) : ?>
+                                <input type="hidden" name="newsletter" value="1">
                             <?php endif; ?>
                             <?php if (isset($person['camp_days'])) : ?>
                                 <input type="hidden" name="camp_days" value="<?php echo esc_attr(wp_json_encode($person['camp_days'])); ?>">
