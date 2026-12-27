@@ -1,6 +1,7 @@
 <?php
 defined('ABSPATH') || exit;
 require_once __DIR__ . '/class-exceptions.php';
+require_once __DIR__ . '/class-company-salary-balance.php';
 
 /** Private host scheduler settings, payment reminders and delivery receipts. */
 class AVBK_Company_Payroll_Automation {
@@ -52,10 +53,14 @@ class AVBK_Company_Payroll_Automation {
         $items = []; $holds = [];
         foreach ($all as $period => $payments) {
             foreach ($payments as $payment) {
+                // Salary is settled as a balance over the year (AVBK_Company_Salary_Balance), not per payslip.
+                if (($payment['kind'] ?? '') === 'payslip') {
+                    continue;
+                }
                 self::sort_payment($company_id, (string) $period, $payment, [$date, $end], $items, $holds);
             }
         }
-        return ['company' => $company->name, 'company_iban' => $company->iban, 'date' => $date, 'recipient' => $settings['recipient'], 'items' => $items, 'holds' => $holds];
+        return ['company' => $company->name, 'company_iban' => $company->iban, 'date' => $date, 'recipient' => $settings['recipient'], 'items' => $items, 'holds' => $holds, 'salary' => AVBK_Company_Salary_Balance::at($company_id, $date)];
     }
 
     /**
@@ -81,8 +86,31 @@ class AVBK_Company_Payroll_Automation {
         $items[] = ['period' => $period, 'payment' => $payment, 'paid_on' => $match->transaction_date ?? null];
     }
 
+    /**
+     * The payments the reminder carries a QR code for, keyed by the QR's
+     * content id in the mail: the salary still due and each unpaid wage tax.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public static function to_pay(array $reminder): array {
+        $pay = [];
+        $salary = isset($reminder['salary']) ? AVBK_Company_Salary_Balance::payment($reminder['salary']) : null;
+        if ($salary) {
+            $pay['avbk-payroll-salary'] = $salary;
+        }
+        foreach ($reminder['items'] as $i => $item) {
+            if (!$item['paid_on']) {
+                $pay['avbk-payroll-' . $i] = $item['payment'];
+            }
+        }
+        return $pay;
+    }
+
     public static function html(array $reminder): string {
         $html = '<h2>Salaris en loonheffingen · ' . esc_html($reminder['company']) . '</h2><p>Herinnering ' . esc_html($reminder['date']) . '. Betaal vanaf ' . esc_html($reminder['company_iban']) . '. De datum op de opgave is de deadline; de QR plant geen uitvoerdatum in.</p>';
+        if (isset($reminder['salary'])) {
+            $html .= AVBK_Company_Salary_Balance::html($reminder['salary'], '<img width="280" height="280" alt="Betaal-QR salaris" src="cid:avbk-payroll-salary">');
+        }
         $open = 0;
         foreach ($reminder['items'] as $i => $item) {
             $p = $item['payment'];
@@ -92,7 +120,7 @@ class AVBK_Company_Payroll_Automation {
             $html .= '<p>Bedrag: EUR ' . esc_html(number_format($p['amount_cents'] / 100, 2, ',', '.')) . '<br>Ontvanger: ' . esc_html($p['name']) . '<br>IBAN: ' . esc_html($p['iban']) . '<br>Kenmerk / omschrijving: ' . esc_html($p['reference']) . '<br>Uiterste betaaldatum: ' . esc_html($p['due_date'] ?? 'volgens salarisafspraak') . '</p><p>' . esc_html($p['note'] ?? '') . '</p><img width="280" height="280" alt="Betaal-QR" src="cid:avbk-payroll-' . $i . '">';
         }
         if (!$open) {
-            $html .= '<p>Geen betaal-QR nodig op basis van de beschikbare betaalgegevens.</p>';
+            $html .= '<p>Geen loonheffing te betalen op basis van de beschikbare betaalgegevens.</p>';
         }
         foreach ($reminder['holds'] as $hold) {
             $html .= '<h3>Eerst afstemmen · ' . esc_html($hold['period']) . '</h3><p>' . esc_html($hold['payment']['note'] ?? '') . '</p>';
@@ -102,17 +130,14 @@ class AVBK_Company_Payroll_Automation {
     }
 
     /**
-     * A QR image file per unpaid item, keyed by its content id in the mail.
-     * Every file created is added to $files, also when a later one fails,
-     * so the caller can always remove them.
+     * A QR image file per payment to make, keyed by its content id in the
+     * mail. Every file created is added to $files, also when a later one
+     * fails, so the caller can always remove them.
      */
-    private static function qr_images(array $items, array &$files): array {
+    private static function qr_images(array $reminder, array &$files): array {
         $images = [];
-        foreach ($items as $i => $item) {
-            if ($item['paid_on']) {
-                continue;
-            }
-            $png = AVBK_QR::png(AVBK_Company_Payroll::payload($item['payment']));
+        foreach (self::to_pay($reminder) as $cid => $payment) {
+            $png = AVBK_QR::png(AVBK_Company_Payroll::payload($payment));
             $file = wp_tempnam('avbk-payroll-qr.png');
             if (!$png || !$file) {
                 throw new AVBK_Company_Exception('Kan geen QR voor e-mail maken.');
@@ -121,7 +146,7 @@ class AVBK_Company_Payroll_Automation {
             if (file_put_contents($file, $png) !== strlen($png)) {
                 throw new AVBK_Company_Exception('Kan de QR-bijlage niet opslaan.');
             }
-            $images['avbk-payroll-' . $i] = $file;
+            $images[$cid] = $file;
         }
         return $images;
     }
@@ -147,7 +172,7 @@ class AVBK_Company_Payroll_Automation {
             }
         };
         try {
-            $images = self::qr_images($reminder['items'], $files);
+            $images = self::qr_images($reminder, $files);
             add_action('phpmailer_init', $embed);
             if (!wp_mail($reminder['recipient'], 'Salaris en loonheffingen · ' . $reminder['company'] . ' · ' . $now->format('Y-m'), self::html($reminder), ['Content-Type: text/html; charset=UTF-8'])) {
                 throw new AVBK_Company_Exception('De betaalherinnering kon niet worden verzonden.');

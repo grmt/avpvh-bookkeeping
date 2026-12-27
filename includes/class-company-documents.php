@@ -131,6 +131,9 @@ class AVBK_Company_Documents {
         if ($kind === 'payroll_tax' && !empty($classification['reference'])) {
             AVBK_Company_Payroll::set_tax_details($company_id, $id, (string) $classification['reference'], $classification['due_date'] ?? null, isset($classification['amount_cents']) ? (int) $classification['amount_cents'] : null);
         }
+        if ($kind === 'payslip' && isset($classification['amount_cents'])) {
+            AVBK_Company_Payroll::set_payslip_net($company_id, $id, (int) $classification['amount_cents']);
+        }
         return $id;
     }
 

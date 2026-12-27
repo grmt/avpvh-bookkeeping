@@ -78,6 +78,40 @@ class AVBK_Company_Payroll {
     }
 
     /**
+     * Records a payslip's net pay, read from the payslip by the mail
+     * collector, so the salary balance can add up the year.
+     */
+    public static function set_payslip_net(int $company_id, int $document_id, int $amount_cents): void {
+        global $wpdb;
+        AVBK_Companies::company($company_id, 'import');
+        $document = AVBK_Company_Documents::document($company_id, $document_id);
+        if (!$document || $document->document_kind !== 'payslip' || $amount_cents <= 0 || $amount_cents > 99999999999) {
+            throw new AVBK_Company_Exception('Een netto loon hoort bij een loonstrookje en is groter dan nul.');
+        }
+        if ($wpdb->update($wpdb->prefix . 'avb_company_documents', ['amount_total' => number_format($amount_cents / 100, 2, '.', '')], ['id' => $document_id, 'company_id' => $company_id]) === false) {
+            throw new AVBK_Company_Exception('Het netto loon kon niet worden opgeslagen.');
+        }
+    }
+
+    /**
+     * Payslips of $year and the year before without a net pay, so the mail
+     * collector can read it from their PDF.
+     *
+     * @return list<array{id: int, period: string}>
+     */
+    public static function payslips_without_net(int $company_id, int $year): array {
+        $found = [];
+        foreach ([$year - 1, $year] as $y) {
+            foreach (self::documents($company_id, $y) as $doc) {
+                if ($doc->document_kind === 'payslip' && (($doc->amount_total ?? null) === null || $doc->amount_total === '')) {
+                    $found[] = ['id' => (int) $doc->id, 'period' => substr($doc->document_period, 0, 7)];
+                }
+            }
+        }
+        return $found;
+    }
+
+    /**
      * Matches a wage-tax payment reference in a bank description: the 16
      * digits in order, bank spacing allowed, not part of a longer number.
      */
