@@ -107,26 +107,24 @@ class AVBK_Company_Salary_Balance {
 
     /**
      * Outgoing transfers to the salary account from $first up to $date, in
-     * cents per month, and the date of the latest outgoing bank transaction.
+     * cents per month, and the date of the latest bank transaction, in or
+     * out, up to $date: how far the imported bank data goes.
      *
      * @return array{0: array<string, int>, 1: ?string}
      */
     private static function transfers(int $company_id, ?string $iban, ?string $first, string $date): array {
         global $wpdb;
         $rows = $wpdb->get_results($wpdb->prepare("SELECT id, transaction_date, amount, counterparty_iban FROM {$wpdb->prefix}avb_company_transactions WHERE company_id = %d AND direction = 'out'", $company_id));
-        $months = []; $latest = null;
+        $latest = $wpdb->get_var($wpdb->prepare("SELECT MAX(transaction_date) FROM {$wpdb->prefix}avb_company_transactions WHERE company_id = %d AND transaction_date <= %s", $company_id, $date));
+        $months = [];
         foreach ($rows as $row) {
-            if ($row->transaction_date > $date) {
-                continue;
-            }
-            $latest = max($latest ?? '', (string) $row->transaction_date);
-            if ($iban === null || $first === null || $row->transaction_date < $first || AVBK_Companies::normalize_iban((string) $row->counterparty_iban) !== $iban) {
+            if ($row->transaction_date > $date || $iban === null || $first === null || $row->transaction_date < $first || AVBK_Companies::normalize_iban((string) $row->counterparty_iban) !== $iban) {
                 continue;
             }
             $period = substr($row->transaction_date, 0, 7);
             $months[$period] = ($months[$period] ?? 0) + (int) round(abs((float) $row->amount) * 100);
         }
-        return [$months, $latest];
+        return [$months, $latest ? (string) $latest : null];
     }
 
     /**
