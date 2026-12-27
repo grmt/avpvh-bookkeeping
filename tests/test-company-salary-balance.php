@@ -44,7 +44,7 @@ class AVBK_Company_Documents {
 }
 class AVBK_QR {
     public static function epc_payload_to(string $iban, string $name, float $amount, string $reference, bool $structured): string { return "EPC\n$iban\n" . number_format($amount, 2, '.', '') . "\n$reference"; }
-    public static function svg(string $payload): string { return '<svg data-payload="' . esc_attr($payload) . '"></svg>'; }
+    public static function svg(string $payload): ?string { return empty($GLOBALS['qr_fails']) ? '<svg data-payload="' . esc_attr($payload) . '"></svg>' : null; }
     public static function png(?string $payload): ?string { return $payload === null ? null : 'PNG:' . $payload; }
 }
 class AVBK_Bank_Import_Layout {
@@ -234,4 +234,8 @@ salary_db(array_slice($ahead, 0, 12));
 ob_start(); avbk_render_company_payments(['company' => AVBK_Companies::company(2), 'company_id' => 2, 'year' => 2026]); $page = ob_get_clean();
 salary_check(str_contains($page, 'Nu te betalen: € 865,35') && str_contains($page, 'data-payload="EPC') && str_contains($page, '865.35'), 'the salary page shows what is due with a QR for that amount');
 salary_check(str_contains($page, 'Belastingopgave loonheffingen') && !str_contains($page, 'Loonstrookje ·') && !str_contains($page, 'Eerst afstemmen'), 'the salary page keeps the wage-tax card and drops the per-payslip salary card');
-
+$GLOBALS['qr_fails'] = true;
+ob_start(); avbk_render_company_payments(['company' => AVBK_Companies::company(2), 'company_id' => 2, 'year' => 2026]); $page = ob_get_clean();
+$GLOBALS['qr_fails'] = false;
+$salary_card = substr($page, strpos($page, 'avbk-salary-balance'), strpos($page, '</section>', strpos($page, 'avbk-salary-balance')) - strpos($page, 'avbk-salary-balance'));
+salary_check(str_contains($salary_card, 'De QR-code kon niet worden gegenereerd') && str_contains($salary_card, 'Nu te betalen: € 865,35'), 'when the QR cannot be made the page says so and still shows the payment details');
