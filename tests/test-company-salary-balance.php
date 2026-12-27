@@ -57,6 +57,11 @@ class Salary_Balance_DB {
     public array $transactions = [];
     public bool $fail_update = false;
     public function prepare(string $sql, ...$args): array { return [$sql, $args]; }
+    public function get_var(array $query): ?string {
+        [, $args] = $query;
+        $dates = array_map(fn($t) => $t->transaction_date, array_filter($this->transactions, fn($t) => $t->company_id === $args[0] && $t->transaction_date <= $args[1]));
+        return $dates ? max($dates) : null;
+    }
     public function get_results(array $query): array {
         [$sql, $args] = $query;
         if (str_contains($sql, 'avb_company_transactions')) {
@@ -130,6 +135,11 @@ salary_check($b['net_cents'] === 1104216 && $b['paid_cents'] === 1188951, 'the y
 salary_check($b['due_cents'] === -84735 && AVBK_Company_Salary_Balance::payment($b) === null, 'paid ahead: nothing is due and there is no salary payment to make');
 salary_check(count($b['months']) === 12 && $b['months']['2026-04']['paid_cents'] === 256905 && $b['months']['2026-12']['paid_cents'] === 0, 'each month shows its payslip and what was transferred in it');
 salary_check($b['bank_until'] === '2026-12-02' && !$b['slip_missing'] && $b['missing'] === [], 'the balance knows how far the bank data goes');
+$GLOBALS['wpdb']->transactions[] = (object) ['id' => 90, 'company_id' => 2, 'direction' => 'in', 'transaction_date' => '2026-12-10', 'amount' => '500.00', 'counterparty_iban' => 'NL02ABNA0123456789', 'description' => 'factuur'];
+$GLOBALS['wpdb']->transactions[] = (object) ['id' => 91, 'company_id' => 2, 'direction' => 'in', 'transaction_date' => '2026-12-28', 'amount' => '500.00', 'counterparty_iban' => 'NL02ABNA0123456789', 'description' => 'factuur'];
+$GLOBALS['wpdb']->transactions[] = (object) ['id' => 92, 'company_id' => 3, 'direction' => 'in', 'transaction_date' => '2026-12-20', 'amount' => '500.00', 'counterparty_iban' => 'NL02ABNA0123456789', 'description' => 'factuur'];
+salary_check(AVBK_Company_Salary_Balance::at(2, '2026-12-27')['bank_until'] === '2026-12-10', 'an incoming payment counts for how far the bank data goes; one after the date or of another company does not');
+array_splice($GLOBALS['wpdb']->transactions, -3);
 $html = AVBK_Company_Salary_Balance::html($b, '<img src="cid:avbk-payroll-salary">');
 salary_check(str_contains($html, 'Niets betalen') && str_contains($html, '€ 847,35') && !str_contains($html, 'cid:'), 'the mail says not to pay, how much was paid ahead, and carries no salary QR');
 salary_check(str_contains($html, '€ 11.042,16') && str_contains($html, '€ 11.889,51') && str_contains($html, '€ 1.622,31'), 'the mail shows the year totals and May with its holiday pay');
