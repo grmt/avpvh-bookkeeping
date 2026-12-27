@@ -135,6 +135,33 @@ AVBK_Sheet_Import::save_config(8, [
 $no_nl = AVBK_Sheet_Import::import(8);
 check(count($no_nl['matched']) === 1 && AVPVH_DB::$flags === [], 'Without a newsletter column, non-attending rows touch neither participation nor flags');
 
+// 2c. A "Nee" or blank newsletter answer never switches the flag off, attending or not
+AVPVH_DB::$flags = [];
+AVBK_Sheet_Import::save_config(8, [
+    'sheet_url'         => 'https://docs.google.com/spreadsheets/d/test-sheet-id/edit',
+    'header_row'        => 1,
+    'timestamp_column'  => 'A',
+    'attendance_column' => 'D',
+    'price_per_person'  => 75.0,
+    'slots'             => [
+        ['name' => 'B', 'email' => 'C', 'diet' => '', 'notes' => '', 'amount' => '', 'newsletter' => 'E'],
+    ],
+]);
+$GLOBALS['sheet_body'] = implode("\n", [
+    'Timestamp,Naam,E-mail,Ben je erbij?,Nieuwsbrief',
+    '10/1/2026 10:00:00,Anna Jansen,anna@example.test,Ja,Nee',
+    '10/2/2026 11:08:49,Bram Bakker,bram@example.test,Nee,',
+]);
+$no_answers = AVBK_Sheet_Import::import(8);
+check($no_answers['errors'] === [] && count($no_answers['matched']) === 1, 'Import with Nee and blank newsletter answers completes');
+check(AVPVH_DB::$flags === [], 'A Nee or blank newsletter answer leaves the flag as it is, for attending and non-attending members');
+$GLOBALS['sheet_body'] = implode("\n", [
+    'Timestamp,Naam,E-mail,Ben je erbij?,Nieuwsbrief',
+    '10/1/2026 10:00:00,Anna Jansen,anna@example.test,Ja,Stuur mij de nieuwsbrief',
+]);
+AVBK_Sheet_Import::import(8);
+check(AVPVH_DB::$flags === [10 => ['nieuwsbrief' => true]], 'A checked box with its own label switches the flag on');
+
 // 3. Settings form renders the attendance_column dropdown and fallback input
 ob_start();
 avbk_render_activity_sheet_settings(AVBK_Sheet_Import::get_config(8), ['A' => 'Timestamp', 'D' => 'Ben je erbij?'], [], 8);
@@ -145,5 +172,19 @@ ob_start();
 avbk_render_activity_sheet_settings(['price_per_person' => 0, 'timestamp_column' => '', 'attendance_column' => 'D', 'timestamp_format' => 'mdy', 'match_activity_id' => 0], [], [], 8);
 $without_headers = (string) ob_get_clean();
 check(str_contains($without_headers, '<input type="text" id="attendance_column" name="attendance_column" value="D"'), 'Settings render attendance_column text input without headers');
+
+// 4. Linking an unmatched sign-up by hand carries only a yes to the newsletter
+foreach ([[true, true], [false, false], [null, false]] as [$answer, $expected]) {
+    ob_start();
+    avbk_render_activity_person_extra_fields(['newsletter' => $answer]);
+    $hidden = ob_get_clean();
+    check(str_contains($hidden, 'name="newsletter" value="1"') === $expected && !str_contains($hidden, 'value="0"'), 'Hidden newsletter field for answer ' . var_export($answer, true) . ' only says yes');
+}
+
+AVPVH_DB::$flags = [];
+AVBK_Sheet_Import::opt_in_newsletter(10, false);
+check(AVPVH_DB::$flags === [], 'Linking by hand without a yes leaves the flag as it is');
+AVBK_Sheet_Import::opt_in_newsletter(10, true);
+check(AVPVH_DB::$flags === [10 => ['nieuwsbrief' => true]], 'Linking by hand with a yes switches the flag on');
 
 exit($failures ? 1 : 0);
