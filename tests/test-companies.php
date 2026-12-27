@@ -806,7 +806,8 @@ try {
     company_check(AVBK_Company_Payroll_Automation::paid(1, $wrong_ref) === null, 'same amount with another tax reference remains unpaid');
     $digest = AVBK_Company_Payroll_Automation::reminder(1, '2026-11-27');
     $digest_html = AVBK_Company_Payroll_Automation::html($digest);
-    company_check(count($digest['holds']) === 1 && !str_contains($digest_html, 'src="cid:'), 'paid tax and salary on hold do not appear as payment QRs in the reminder');
+    company_check($digest['holds'] === [] && !str_contains($digest_html, 'src="cid:'), 'paid tax does not appear as a payment QR, and salary is no longer held per payslip');
+    company_check($digest['salary']['missing'] === ['2026-10'] && str_contains($digest_html, 'netto bedrag onbekend'), 'a payslip without a net pay is named in the reminder and does not count');
     $first_send = AVBK_Company_Payroll_Automation::send(1);
     company_check($first_send === 'sent' && count($GLOBALS['test_mails']) === 1 && $GLOBALS['test_mails'][0]['recipient'] === 'owner@example.test', 'scheduled reminder uses the configured recipient');
     company_check(AVBK_Company_Payroll_Automation::send(1) === 'already_sent' && count($GLOBALS['test_mails']) === 1, 'repeated monthly runs do not send duplicate reminders');

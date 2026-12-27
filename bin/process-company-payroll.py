@@ -64,6 +64,21 @@ def parse_document(text,config):
     if first.day!=1:raise ValueError('Unsupported payslip period')
     return {'kind':'payslip','period':first.strftime('%Y-%m'),'amount_cents':cents(amount[1])}
 
+def backfill_nets(config,context,stage):
+    """Read the net pay of stored payslips that have none (imported before it was recorded) from their PDF; returns how many were stored.
+    A payslip it cannot read is tried once, not every hour."""
+    tried_path=stage/'net-tried.json';tried=set(json.loads(tried_path.read_text())) if tried_path.exists() else set()
+    missing=[m['id'] for m in context.get('payslips_without_net') or [] if m['id'] not in tried]
+    if not missing:return 0
+    nets={}
+    for doc in worker(config,'payslip_pdfs',ids=missing):
+        try:details=parse_document(extract(base64.b64decode(doc['encoded'],validate=True)),config)
+        except Exception:continue
+        if details['kind']=='payslip' and details['period']==doc['period']:nets[str(doc['id'])]=details['amount_cents']
+    if nets:worker(config,'payslip_nets',nets=nets)
+    private_write(tried_path,json.dumps(sorted(tried|set(missing))).encode())
+    return len(nets)
+
 def extract(data):
     from pypdf import PdfReader
     reader=PdfReader(io.BytesIO(data),strict=True)
@@ -74,9 +89,11 @@ def extract(data):
 WORKER=r'''
 global $wpdb;
 $p=json_decode(file_get_contents('php://stdin'),true,512,JSON_THROW_ON_ERROR);wp_set_current_user((int)$p['user_id']);$id=(int)$p['company_id'];$company=AVBK_Companies::company($id,'access');
-if($p['operation']==='context'){$all=[];foreach([(int)gmdate('Y')-1,(int)gmdate('Y')] as $year)$all+=AVBK_Company_Payroll::payments($id,$year);ksort($all);$salary=null;$held=false;foreach($all as $period=>$payments)foreach($payments as $payment)if($payment['kind']==='payslip'){$salary=$payment;if($payment['state']==='review')$held=true;}echo wp_json_encode(['settings'=>array_merge(AVBK_Company_Payroll_Automation::settings($id),AVBK_Company_Payroll::enabled($id)?[]:['enabled'=>false]),'salary'=>$salary,'salary_held'=>$held,'baseline_period'=>$all?max(array_keys($all)):null]);return;}
+if($p['operation']==='context'){$all=[];foreach([(int)gmdate('Y')-1,(int)gmdate('Y')] as $year)$all+=AVBK_Company_Payroll::payments($id,$year);ksort($all);$salary=null;$held=false;foreach($all as $period=>$payments)foreach($payments as $payment)if($payment['kind']==='payslip'){$salary=$payment;if($payment['state']==='review')$held=true;}echo wp_json_encode(['settings'=>array_merge(AVBK_Company_Payroll_Automation::settings($id),AVBK_Company_Payroll::enabled($id)?[]:['enabled'=>false]),'salary'=>$salary,'salary_held'=>$held,'baseline_period'=>$all?max(array_keys($all)):null,'payslips_without_net'=>AVBK_Company_Payroll::enabled($id)?AVBK_Company_Payroll::payslips_without_net($id,(int)gmdate('Y')):[]]);return;}
+if($p['operation']==='payslip_pdfs'){$out=[];foreach(array_slice($p['ids'],0,24) as $doc_id){$doc=AVBK_Company_Documents::document($id,(int)$doc_id);if($doc->document_kind==='payslip')$out[]=['id'=>(int)$doc->id,'period'=>substr($doc->document_period,0,7),'encoded'=>$doc->document_data];}echo wp_json_encode($out);return;}
+if($p['operation']==='payslip_nets'){foreach($p['nets'] as $doc_id=>$amount)AVBK_Company_Payroll::set_payslip_net($id,(int)$doc_id,(int)$amount);echo wp_json_encode(['stored'=>count($p['nets'])]);return;}
 if($p['operation']==='import'){$ids=[];$details=[];foreach($p['documents'] as $d){$doc_id=AVBK_Company_Documents::import_mail($id,$d['source'],$d['filename'],$d['encoded'],array_intersect_key($d,array_flip(['kind','period','reference','due_date','amount_cents'])));$ids[$d['period']][$d['kind']]=$doc_id;$details[$d['period']][$d['kind']]=$d;}$prepared=0;foreach($details as $period=>$types){if($p['baseline_period']&&$period<$p['baseline_period'])continue;if(count($types)!==2)continue;$existing=AVBK_Company_Payroll::payments($id,(int)substr($period,0,4))[$period]??null;if($existing){$changed=false;foreach($existing as $item)if(($ids[$period][$item['kind']]??0)!==$item['document_id'])$changed=true;if($changed){foreach($existing as &$item){$item['state']='review';$item['note']='Nieuwe of gecorrigeerde bron voor dit loontijdvak: eerst afstemmen.';}unset($item);AVBK_Company_Payroll::save_payments($id,$period,$existing);}continue;}$tax=$types['payroll_tax'];$salary=$types['payslip'];$entries=[['kind'=>'payroll_tax','document_id'=>$ids[$period]['payroll_tax'],'iban'=>$tax['iban'],'name'=>$tax['name'],'reference'=>$tax['reference'],'amount_cents'=>$tax['amount_cents'],'due_date'=>$tax['due_date'],'state'=>'pending','note'=>'Automatisch overgenomen uit de gecontroleerde belastingopgave; betaling nog te controleren.'],['kind'=>'payslip','document_id'=>$ids[$period]['payslip'],'iban'=>$p['salary']['iban'],'name'=>$p['salary']['name'],'reference'=>'Salaris '.$period,'amount_cents'=>$salary['amount_cents'],'state'=>$p['salary_held']?'review':'pending','note'=>$p['salary_held']?'Eerdere salarisafstemming staat nog open; geen extra betaling automatisch voorbereid.':'Netto bedrag uit het loonstrookje; controleer of dit al is betaald of ingepland.']];AVBK_Company_Payroll::save_payments($id,$period,$entries);$prepared++;}echo wp_json_encode(['documents'=>count($p['documents']),'periods_prepared'=>$prepared]);return;}
-if($p['operation']==='preview'){$data=AVBK_Company_Payroll_Automation::reminder($id,$p['date']);echo wp_json_encode(['html'=>AVBK_Company_Payroll_Automation::html($data),'qr_count'=>count(array_filter($data['items'],fn($v)=>!$v['paid_on']))]);return;}
+if($p['operation']==='preview'){$data=AVBK_Company_Payroll_Automation::reminder($id,$p['date']);echo wp_json_encode(['html'=>AVBK_Company_Payroll_Automation::html($data),'qr_count'=>count(AVBK_Company_Payroll_Automation::to_pay($data))]);return;}
 if($p['operation']==='send'){echo wp_json_encode(['status'=>AVBK_Company_Payroll_Automation::send($id)]);return;}
 if($p['operation']==='status'){update_option('avbk_payroll_automation_status_'.$id,$p['status'],false);echo '{}';return;}
 throw new RuntimeException('Unknown payroll operation');
@@ -145,6 +162,7 @@ def main():
     lock=(stage/'run.lock').open('a');fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     context=worker(config,'context');settings=context['settings']
     if not settings.get('enabled'):return
+    if not args.dry_run:backfill_nets(config,context,stage)
     state_path=stage/'state.json';state=json.loads(state_path.read_text()) if state_path.exists() else {}
     # Between reminders a scheduled run only imports new salary documents; the reminder mail waits for its day.
     reminder=not args.scheduled or due(now,settings,state)

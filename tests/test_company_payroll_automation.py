@@ -46,4 +46,21 @@ class Payroll(unittest.TestCase):
    return types.SimpleNamespace(returncode=0,stdout='{}')
   with unittest.mock.patch.object(payroll.subprocess,'run',run):payroll.worker({'company_id':2,'user_id':1},'context')
   self.assertEqual(seen['command'][4:9],['run','-T','--rm','--no-deps','wpcli-company'])
+ def test_backfill_reads_net_pay_of_stored_payslips_once(self):
+  import tempfile,base64 as b64
+  calls=[]
+  def worker(config,operation,**extra):
+   calls.append((operation,extra))
+   if operation=='payslip_pdfs':return [{'id':7,'period':'2026-10','encoded':b64.b64encode(b'slip').decode()},{'id':8,'period':'2026-11','encoded':b64.b64encode(b'bad').decode()},{'id':9,'period':'2026-03','encoded':b64.b64encode(b'slip').decode()}]
+   return {}
+  def extract(data):
+   if data!=b'slip':raise ValueError('unreadable')
+   return SLIP
+  context={'payslips_without_net':[{'id':7,'period':'2026-10'},{'id':8,'period':'2026-11'},{'id':9,'period':'2026-03'}]}
+  with tempfile.TemporaryDirectory() as stage,unittest.mock.patch.object(payroll,'worker',worker),unittest.mock.patch.object(payroll,'extract',extract):
+   self.assertEqual(payroll.backfill_nets(CONFIG,context,Path(stage)),1)
+   self.assertEqual(calls[-1],('payslip_nets',{'nets':{'7':85635}}))
+   calls.clear()
+   self.assertEqual(payroll.backfill_nets(CONFIG,context,Path(stage)),0)
+   self.assertEqual(calls,[])
 if __name__=='__main__':unittest.main()
