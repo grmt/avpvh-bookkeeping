@@ -65,7 +65,7 @@ class Salary_Balance_DB {
     public function get_results(array $query): array {
         [$sql, $args] = $query;
         if (str_contains($sql, 'avb_company_transactions')) {
-            $rows = array_filter($this->transactions, fn($t) => $t->company_id === $args[0] && $t->direction === 'out');
+            $rows = array_filter($this->transactions, fn($t) => $t->company_id === $args[0] && ($t->direction === 'out' || !str_contains($sql, "direction = 'out'")));
             if (str_contains($sql, 'AND amount')) $rows = array_filter($rows, fn($t) => number_format((float) $t->amount, 2, '.', '') === $args[1]);
             return array_values($rows);
         }
@@ -171,6 +171,21 @@ salary_check(str_contains(AVBK_Company_Salary_Balance::html($b, ''), 'Saldo uit 
 $GLOBALS['wpdb']->transactions[] = (object) ['id' => 9, 'company_id' => 2, 'direction' => 'out', 'transaction_date' => '2025-12-30', 'amount' => '1000.00', 'counterparty_iban' => SALARY_IBAN, 'description' => 'sal'];
 $b = AVBK_Company_Salary_Balance::at(2, '2026-01-27');
 salary_check($b['carried_cents'] === -14365 && str_contains(AVBK_Company_Salary_Balance::html($b, ''), '€ 143,65 te veel betaald'), 'paid ahead last year carries over as paid too much');
+
+// Current-account transfers and back pay are not salary; salary paid back is. The bank's own text around the description does not count.
+salary_db([['2026-01-30', '856.35', SALARY_IBAN]]);
+$GLOBALS['wpdb']->documents = [(object) ['id' => 50, 'company_id' => 2, 'document_kind' => 'payslip', 'document_period' => '2025-12-01', 'amount_total' => '824.24'],
+    (object) ['id' => 51, 'company_id' => 2, 'document_kind' => 'payslip', 'document_period' => '2026-01-01', 'amount_total' => '856.35']];
+$ing = fn(string $d) => 'Name: Hr Piet Jansen Description: ' . $d . ' IBAN: ' . SALARY_IBAN . ' Date/time: 15/12';
+foreach ([['2025-12-15', 'out', '824.24', $ing('dec')], ['2025-12-15', 'in', '1100.00', $ing('rc')], ['2025-12-20', 'out', '73000.00', $ing('RC lening')],
+    ['2025-12-21', 'out', '500.00', 'rekening-courant'], ['2025-12-22', 'out', '6436.16', $ing('loon 2023')], ['2025-12-23', 'in', '1000.00', 'Name: Hr Piet Jansen IBAN: ' . SALARY_IBAN],
+    ['2026-01-31', 'in', '23.11', $ing('terugbetaling salaris 2026')], ['2026-01-31', 'in', '5.00', $ing('loon')], ['2026-01-31', 'in', '9.99', 'Name: Hr Loon IBAN: x']] as $i => [$date, $dir, $amount, $text]) {
+    $GLOBALS['wpdb']->transactions[] = (object) ['id' => 70 + $i, 'company_id' => 2, 'direction' => $dir, 'transaction_date' => $date, 'amount' => $amount, 'counterparty_iban' => SALARY_IBAN, 'description' => $text];
+}
+$b = AVBK_Company_Salary_Balance::at(2, '2026-01-31');
+salary_check($b['carried_cents'] === 0, 'last year: the salary transfer counts; rc in either direction, back pay naming an older year and an incoming line without description do not');
+salary_check($b['months']['2026-01']['paid_cents'] === 85635 - 2311 - 500 && $b['due_cents'] === 2811, 'salary paid back with salaris or loon in its description lowers what was paid');
+salary_check(str_contains(AVBK_Company_Salary_Balance::html($b, ''), 'behalve met'), 'the mail says which transfers do not count as salary');
 
 // Without a salary account on file nothing counts as paid, and the mail cannot offer a QR.
 salary_db([['2026-01-30', '856.35', SALARY_IBAN]]);

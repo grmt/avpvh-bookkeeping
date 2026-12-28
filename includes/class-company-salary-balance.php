@@ -4,8 +4,10 @@ require_once __DIR__ . '/class-exceptions.php';
 
 /**
  * Salary owed against salary paid: the net pay of every payslip since the
- * start of last year, and every outgoing transfer to the salary account
- * since that first payslip. What is left is due now, or paid in advance.
+ * start of last year, and the transfers to the salary account since that
+ * first payslip, less salary paid back. What is left is due now, or paid in
+ * advance. A transfer marked as current account ("rc") or naming a year
+ * before the payslips is not salary.
  */
 class AVBK_Company_Salary_Balance {
     /**
@@ -106,25 +108,56 @@ class AVBK_Company_Salary_Balance {
     }
 
     /**
-     * Outgoing transfers to the salary account from $first up to $date, in
-     * cents per month, and the date of the latest bank transaction, in or
-     * out, up to $date: how far the imported bank data goes.
+     * Salary transfers to and from the salary account from $first up to
+     * $date, in cents per month, and the date of the latest bank
+     * transaction, in or out, up to $date: how far the imported bank data goes.
      *
      * @return array{0: array<string, int>, 1: ?string}
      */
     private static function transfers(int $company_id, ?string $iban, ?string $first, string $date): array {
         global $wpdb;
-        $rows = $wpdb->get_results($wpdb->prepare("SELECT id, transaction_date, amount, counterparty_iban FROM {$wpdb->prefix}avb_company_transactions WHERE company_id = %d AND direction = 'out'", $company_id));
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT id, transaction_date, amount, direction, counterparty_iban, description FROM {$wpdb->prefix}avb_company_transactions WHERE company_id = %d", $company_id));
         $latest = $wpdb->get_var($wpdb->prepare("SELECT MAX(transaction_date) FROM {$wpdb->prefix}avb_company_transactions WHERE company_id = %d AND transaction_date <= %s", $company_id, $date));
         $months = [];
         foreach ($rows as $row) {
             if ($row->transaction_date > $date || $iban === null || $first === null || $row->transaction_date < $first || AVBK_Companies::normalize_iban((string) $row->counterparty_iban) !== $iban) {
                 continue;
             }
-            $period = substr($row->transaction_date, 0, 7);
-            $months[$period] = ($months[$period] ?? 0) + (int) round(abs((float) $row->amount) * 100);
+            $cents = self::salary_cents($row, (int) substr($first, 0, 4));
+            if ($cents !== 0) {
+                $period = substr($row->transaction_date, 0, 7);
+                $months[$period] = ($months[$period] ?? 0) + $cents;
+            }
         }
         return [$months, $latest ? (string) $latest : null];
+    }
+
+    /**
+     * What a transfer with the salary account counts as salary: paid (out),
+     * paid back (in, with "salaris" or "loon" in its description), or
+     * nothing: a current-account transfer ("rc", "rekening-courant"), one
+     * naming a year before $first_year (back pay), or any other incoming one.
+     */
+    private static function salary_cents(object $row, int $first_year): int {
+        $text = self::description((string) ($row->description ?? ''));
+        $years = preg_match_all('/\b(?:19|20)\d\d\b/', $text, $found) ? array_map('intval', $found[0]) : [];
+        $cents = (int) round(abs((float) $row->amount) * 100);
+        if (preg_match('/\b(?:rc|r\/c|rekening[- ]?courant)\b/i', $text) || ($years && min($years) < $first_year)) {
+            $cents = 0;
+        } elseif (($row->direction ?? 'out') !== 'out') {
+            $cents = preg_match('/\b(?:salaris|loon)\b/i', $text) ? -$cents : 0;
+        }
+        return $cents;
+    }
+
+    /** The description field of an ING line ("Name: … Description: … IBAN: …"); empty without one, the text itself when it is not such a line. */
+    private static function description(string $text): string {
+        $start = strpos($text, 'Description:');
+        if ($start === false) {
+            return str_starts_with($text, 'Name:') ? '' : $text;
+        }
+        $rest = substr($text, $start + strlen('Description:'));
+        return trim(preg_split('/\s(?:IBAN|Reference|Value date|Date\/time|Mandate|Creditor):/', $rest, 2)[0]);
     }
 
     /**
@@ -193,7 +226,7 @@ class AVBK_Company_Salary_Balance {
             $notes[] = 'Bankgegevens tot en met ' . $b['bank_until'] . '; een overboeking daarna telt nog niet mee.';
         }
         if ($b['recipient']) {
-            $notes[] = 'Elke overboeking naar ' . $b['recipient']['iban'] . ' telt als salaris.';
+            $notes[] = 'Elke overboeking naar ' . $b['recipient']['iban'] . ' telt als salaris, behalve met "rc" of een eerder jaar in de omschrijving. Een overboeking van die rekening met "salaris" of "loon" in de omschrijving telt als terugbetaling.';
         }
         return $notes;
     }
