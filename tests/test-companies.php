@@ -127,6 +127,7 @@ class Company_Test_DB {
         }
         if (str_contains($sql, 'avb_company_journal_lines')) return array_values(array_filter($this->journal_lines, fn($l) => $l->entry_id === $args[0]));
         if (str_contains($sql, 'INNER JOIN')) return array_values(array_filter($this->companies, fn($c) => isset($this->roles[$c->id][$args[0]])));
+        if (str_contains($sql, 'avb_company_transactions') && str_ends_with($sql, 'WHERE company_id = %d')) return array_values(array_filter($this->transactions, fn($t) => $t->company_id === $args[0]));
         if (str_ends_with($sql, "direction = 'out'")) return array_values(array_filter($this->transactions, fn($t) => $t->company_id === $args[0] && $t->direction === 'out'));
         if (str_contains($sql, "direction = 'out' AND amount")) return array_values(array_filter($this->transactions, fn($t) => $t->company_id === $args[0] && $t->direction === 'out' && number_format((float) $t->amount, 2, '.', '') === $args[1]));
         return array_values(array_filter($this->transactions, fn($t) => $t->company_id === $args[0] && $t->transaction_date >= $args[1] && $t->transaction_date < $args[2]));
