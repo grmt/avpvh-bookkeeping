@@ -8,6 +8,9 @@
  * - Bram Jansen, same address (household): contribution paid.
  * - Cas Jansen, Anna's adult child elsewhere (pays along only): contribution
  *   paid, nothing open.
+ * - Voorbeeld BV, a company with the account e2e-directeur (no site admin,
+ *   like a director on a company site) as director, and the page /bedrijf/
+ *   with its bookkeeping. company-annual.spec.cjs logs in as that account.
  */
 
 if (!preg_match('#^https?://(localhost|127\.0\.0\.1)(:\d+)?/?$#', home_url())) {
@@ -87,4 +90,23 @@ if (!$page) {
     wp_insert_post(['post_type' => 'page', 'post_status' => 'publish', 'post_name' => 'bijdrage', 'post_title' => 'Bijdrage', 'post_content' => '[avpvh_bk_balance]']);
 }
 
-WP_CLI::success("Seeded members {$anna} (Anna), {$bram} (Bram), {$cas} (Cas) and the page /bijdrage/.");
+// The company portal: wipe what an earlier run stored, then one company.
+foreach (['avb_company_journal_lines', 'avb_company_journal_entries', 'avb_company_accounts', 'avb_company_card_transactions', 'avb_company_documents', 'avb_company_transactions', 'avb_company_users', 'avb_companies'] as $table) {
+    $wpdb->query("DELETE FROM {$wpdb->prefix}{$table}"); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- fixed table names
+}
+// NL91ABNA0417164300 is the IBAN of the textbook example, no real account.
+$wpdb->insert("{$wpdb->prefix}avb_companies", ['name' => 'Voorbeeld BV', 'iban' => 'NL91ABNA0417164300', 'sheet_prefix' => 'Voorbeeld', 'created_by' => 1]);
+$company = (int) $wpdb->insert_id;
+// A test password for this local site only; company-annual.spec.cjs uses the same.
+$director = get_user_by('login', 'e2e-directeur');
+$director_id = $director ? $director->ID : wp_insert_user(['user_login' => 'e2e-directeur', 'user_email' => 'e2e-directeur@example.test', 'display_name' => 'Piet Jansen', 'role' => 'subscriber', 'user_pass' => 'e2e-directeur-test-only']);
+if (is_wp_error($director_id)) {
+    WP_CLI::error($director_id->get_error_message());
+}
+wp_set_password('e2e-directeur-test-only', $director_id);
+$wpdb->insert("{$wpdb->prefix}avb_company_users", ['company_id' => $company, 'user_id' => $director_id, 'role' => 'ceo']);
+if (!get_page_by_path('bedrijf')) {
+    wp_insert_post(['post_type' => 'page', 'post_status' => 'publish', 'post_name' => 'bedrijf', 'post_title' => 'Bedrijf', 'post_content' => '[avbk_company_bookkeeping]']);
+}
+
+WP_CLI::success("Seeded members {$anna} (Anna), {$bram} (Bram), {$cas} (Cas), company {$company} and the pages /bijdrage/ and /bedrijf/.");
