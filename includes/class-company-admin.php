@@ -205,6 +205,40 @@ class AVBK_Company_Admin implements AVBK_Component {
     }
 
     /** Normalize PHP's single or multiple upload shape before reading any files. */
+    /**
+     * Stores the uploaded year-end documents of one kind and financial year.
+     *
+     * @return array{0: string, 1: bool} the notice and whether any file failed
+     */
+    private function upload_annual(int $company_id): array {
+        AVBK_Companies::company($company_id, 'import');
+        $kind = sanitize_key(wp_unslash($_POST['annual_kind'] ?? ''));
+        if (!isset(AVBK_Company_Annual::KINDS[$kind])) {
+            throw new AVBK_Company_Exception('Kies een geldige soort jaarstuk.');
+        }
+        $period = sanitize_text_field(wp_unslash($_POST['annual_year'] ?? ''));
+        AVBK_Company_Annual::period($period);
+        $reference = sanitize_text_field(wp_unslash($_POST['annual_reference'] ?? ''));
+        if (mb_strlen($reference) > 1500) {
+            throw new AVBK_Company_Exception('Gebruik maximaal 1500 tekens voor de herkomst.');
+        }
+        $messages = []; $processed = 0; $failed = 0;
+        foreach (self::statement_uploads($_FILES['annual_documents'] ?? []) as $file) {
+            $filename = sanitize_file_name($file['name']);
+            try {
+                [$path, $filename] = $this->validate_upload($file, ['pdf', 'jpg', 'jpeg', 'png', 'webp']);
+                AVBK_Company_Documents::add($company_id, 0, $reference, $path, $filename, true, ['kind' => $kind, 'period' => $period]);
+                $messages[] = $filename . ': privé opgeslagen of al aanwezig.';
+                $processed++;
+            } catch (\Throwable $e) {
+                $failed++;
+                avbk_log_failure('company annual upload', get_class($e), ['company' => $company_id, 'kind' => $kind]);
+                $messages[] = $filename . ': ' . ($e instanceof \RuntimeException ? $e->getMessage() : 'Dit bestand kon niet worden opgeslagen.');
+            }
+        }
+        return [sprintf('%d jaarstukken verwerkt; %d mislukt.', $processed, $failed) . "\n" . implode("\n", $messages), $failed > 0];
+    }
+
     public static function statement_uploads(array $input, int $max_files = 20, int $max_bytes = 20 * 1024 * 1024): array {
         if (!isset($input['name'])) {
             throw new AVBK_Company_Exception('Kies één of meer creditcardbestanden.');
@@ -379,6 +413,8 @@ class AVBK_Company_Admin implements AVBK_Component {
                 }
                 $notice_error = $failed > 0;
                 $message = sprintf('%d loondocumenten verwerkt; %d mislukt.', $processed, $failed) . "\n" . implode("\n", $messages);
+            } elseif ($operation === 'annual_upload') {
+                [$message, $notice_error] = $this->upload_annual($company_id);
             } elseif ($operation === 'payroll_tax_reference') {
                 AVBK_Company_Payroll::set_tax_details($company_id, (int) ($_POST['document_id'] ?? 0), sanitize_text_field(wp_unslash($_POST['payment_reference'] ?? '')));
                 $message = 'Betalingskenmerk opgeslagen.';

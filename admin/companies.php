@@ -31,6 +31,7 @@ function avbk_render_companies(array $view): void {
         <?php avbk_render_company_bank_import($company_id, $form_start); ?>
         <?php require_once AVBK_PLUGIN_DIR . 'admin/company-cards.php'; avbk_render_company_cards($view); ?>
         <?php avbk_render_company_invoices($company_id, $form_start, $transactions); ?>
+        <?php require_once AVBK_PLUGIN_DIR . 'admin/company-annual.php'; avbk_render_company_annual($company_id, $form_start); ?>
         <?php avbk_render_company_export($company_id, $company, $year, $quarter, $form_start, $transactions); ?>
         <?php avbk_render_company_transactions($transactions); ?>
 
