@@ -767,17 +767,18 @@ try {
     if (!function_exists('sanitize_text_field')) { function sanitize_text_field($value): string { return trim((string) $value); } }
     require_once AVBK_PLUGIN_DIR . 'includes/functions-errors.php';
     require_once AVBK_PLUGIN_DIR . 'includes/functions-uploads.php';
-    $upload_annual = new ReflectionMethod(AVBK_Company_Admin::class, 'upload_annual');
+    $validate = new ReflectionMethod(AVBK_Company_Admin::class, 'validate_upload');
+    $upload_annual = fn() => AVBK_Company_Annual::upload(1, $_POST, $_FILES['annual_documents'], fn(array $file) => $validate->invoke($admin, $file, ['pdf']));
     $annual_tmp = tempnam(sys_get_temp_dir(), 'avbk-annual-test-'); file_put_contents($annual_tmp, "%PDF-1.4\n%%EOF\n");
     $_FILES['annual_documents'] = ['name' => ['report.pdf'], 'type' => ['application/pdf'], 'tmp_name' => [$annual_tmp], 'error' => [UPLOAD_ERR_OK], 'size' => [16]];
     $_POST = ['annual_kind' => 'annual_report', 'annual_year' => '2024', 'annual_reference' => 'Mail from the accountant'];
     $log = ini_set('error_log', '/dev/null');
-    [$annual_notice, $annual_failed] = $upload_annual->invoke($admin, 1);
+    [$annual_notice, $annual_failed] = $upload_annual();
     ini_set('error_log', (string) $log);
     company_check($annual_failed && str_contains($annual_notice, '0 jaarstukken verwerkt; 1 mislukt') && str_contains($annual_notice, 'report.pdf: '), 'a file that did not come in as an upload is reported per file and not stored');
     foreach ([['annual_kind' => 'payslip'] + $_POST, ['annual_year' => '24'] + $_POST, ['annual_reference' => str_repeat('x', 1501)] + $_POST] as $bad_post) {
         $_POST = $bad_post;
-        company_reject(fn() => $upload_annual->invoke($admin, 1), 'the upload handler rejects an invalid kind, year or overlong origin');
+        company_reject($upload_annual, 'the upload handler rejects an invalid kind, year or overlong origin');
     }
     $_POST = []; unset($_FILES['annual_documents']); unlink($annual_tmp);
     $annual_pdf = base64_encode("%PDF-1.4\n% Synthetic annual report\n%%EOF\n");
