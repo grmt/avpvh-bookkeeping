@@ -100,6 +100,7 @@ class Company_Test_DB {
         if (str_contains($sql, 'avb_company_documents')) {
             $documents = array_filter($this->documents, function ($doc) use ($sql, $args) {
                 if ($doc->company_id !== $args[0]) return false;
+                if (str_contains($sql, "document_kind IN ('annual_report'")) return str_starts_with($doc->document_kind, 'annual_');
                 if (str_contains($sql, "document_kind = 'payroll_tax'")) return $doc->document_kind === 'payroll_tax' && ($doc->transaction_id ?? null) === null && ($doc->payment_reference ?? '') !== '';
                 if (str_contains($sql, "document_kind = 'invoice'")) {
                     if ($doc->document_kind !== 'invoice') return false;
@@ -755,8 +756,45 @@ try {
     require_once AVBK_PLUGIN_DIR . 'admin/company-payroll.php';
     ob_start(); avbk_render_company_payroll(get_defined_vars()); $payroll_html = ob_get_clean();
     company_check(str_contains($payroll_html, 'name="payroll_documents[]"') && str_contains($payroll_html, 'multiple required') && str_contains($payroll_html, '2026-10'), 'payroll UI supports multiple files and displays document month');
+    // Year-end documents: kept per financial year with where they came from, without the payroll feature.
+    require_once AVBK_PLUGIN_DIR . 'admin/company-annual.php';
+    ob_start(); avbk_render_company_annual(1, $form_start); $no_annual = ob_get_clean();
+    company_check(str_contains($no_annual, 'Nog geen jaarstukken opgeslagen'), 'without year-end documents the section says so');
+    company_reject(fn() => AVBK_Company_Documents::add(1, 0, 'Only a reference', '', '', false, ['kind' => 'annual_report', 'period' => '2024']), 'a year-end document needs its file');
+    // The upload handler: kind, year and origin are checked; a file that was not uploaded is reported, not stored.
+    if (!function_exists('sanitize_key')) { function sanitize_key($key): string { return strtolower((string) preg_replace('/[^a-z0-9_\-]/i', '', (string) $key)); } }
+    if (!function_exists('wp_unslash')) { function wp_unslash($value) { return $value; } }
+    if (!function_exists('sanitize_text_field')) { function sanitize_text_field($value): string { return trim((string) $value); } }
+    require_once AVBK_PLUGIN_DIR . 'includes/functions-errors.php';
+    require_once AVBK_PLUGIN_DIR . 'includes/functions-uploads.php';
+    $validate = new ReflectionMethod(AVBK_Company_Admin::class, 'validate_upload');
+    $upload_annual = fn() => AVBK_Company_Annual::upload(1, $_POST, $_FILES['annual_documents'], fn(array $file) => $validate->invoke($admin, $file, ['pdf']));
+    $annual_tmp = tempnam(sys_get_temp_dir(), 'avbk-annual-test-'); file_put_contents($annual_tmp, "%PDF-1.4\n%%EOF\n");
+    $_FILES['annual_documents'] = ['name' => ['report.pdf'], 'type' => ['application/pdf'], 'tmp_name' => [$annual_tmp], 'error' => [UPLOAD_ERR_OK], 'size' => [16]];
+    $_POST = ['annual_kind' => 'annual_report', 'annual_year' => '2024', 'annual_reference' => 'Mail from the accountant'];
+    $log = ini_set('error_log', '/dev/null');
+    [$annual_notice, $annual_failed] = $upload_annual();
+    ini_set('error_log', (string) $log);
+    company_check($annual_failed && str_contains($annual_notice, '0 jaarstukken verwerkt; 1 mislukt') && str_contains($annual_notice, 'report.pdf: '), 'a file that did not come in as an upload is reported per file and not stored');
+    foreach ([['annual_kind' => 'payslip'] + $_POST, ['annual_year' => '24'] + $_POST, ['annual_reference' => str_repeat('x', 1501)] + $_POST] as $bad_post) {
+        $_POST = $bad_post;
+        company_reject($upload_annual, 'the upload handler rejects an invalid kind, year or overlong origin');
+    }
+    $_POST = []; unset($_FILES['annual_documents']); unlink($annual_tmp);
+    $annual_pdf = base64_encode("%PDF-1.4\n% Synthetic annual report\n%%EOF\n");
+    $annual_id = AVBK_Company_Documents::import_mail(1, 'Mail from the accountant, 2025-11-27, subject: annual accounts 2024', 'annual-report-2024.pdf', $annual_pdf, ['kind' => 'annual_report', 'period' => '2024']);
+    $annual_doc = AVBK_Company_Documents::document(1, $annual_id);
+    company_check($annual_doc->document_kind === 'annual_report' && $annual_doc->document_period === '2024-01-01', 'a year-end document stores its kind and financial year');
+    company_check(array_column(AVBK_Company_Annual::documents(1), 'id') === [$annual_id], 'the year-end documents list holds the annual report only, not payroll evidence');
+    foreach (['24', '2024-01', '', '1899'] as $bad_year) company_reject(fn() => AVBK_Company_Documents::import_mail(1, 'Bad year', 'annual-report-2024.pdf', $annual_pdf, ['kind' => 'annual_report', 'period' => $bad_year]), 'a year-end document needs a valid financial year: ' . $bad_year);
+    company_reject(fn() => AVBK_Company_Documents::import_mail(1, 'Moved', 'annual-report-2024.pdf', $annual_pdf, ['kind' => 'annual_tax', 'period' => '2024']), 'the same file cannot silently become another kind of year-end document');
+    company_reject(fn() => AVBK_Company_Documents::mark_paid(1, $annual_id), 'a year-end document has no payment status');
+    ob_start(); avbk_render_company_annual(1, $form_start); $annual_html = ob_get_clean();
+    company_check(str_contains($annual_html, 'name="annual_documents[]"') && str_contains($annual_html, '<td>2024</td>') && str_contains($annual_html, 'Jaarrekening') && str_contains($annual_html, 'annual-report-2024.pdf') && str_contains($annual_html, 'subject: annual accounts 2024'), 'the year-end section shows the upload form and each document with its year, kind, file and origin');
     $GLOBALS['test_user'] = 12;
     company_reject(fn() => AVBK_Company_Documents::import_mail(1, 'Read-only upload', 'payslip.pdf', $payroll_pdf, $payslip), 'accountants cannot upload payroll documents');
+    ob_start(); avbk_render_company_annual(1, $form_start); $readonly_annual = ob_get_clean();
+    company_check(str_contains($readonly_annual, 'annual-report-2024.pdf') && !str_contains($readonly_annual, '<form'), 'accountants see year-end documents without the upload form');
     ob_start(); avbk_render_company_payroll(get_defined_vars()); $readonly_payroll = ob_get_clean();
     company_check(str_contains($readonly_payroll, 'payslip.pdf') && !str_contains($readonly_payroll, '<form'), 'accountants can see private payroll download links without upload controls');
     $GLOBALS['test_user'] = 14;

@@ -194,7 +194,7 @@ class AVBK_Company_Admin implements AVBK_Component {
                 $processed++;
             } catch (\Throwable $e) {
                 $failed++;
-                $messages[] = $filename . ': ' . ($e instanceof \RuntimeException ? $e->getMessage() : 'Dit bestand kon niet worden opgeslagen.');
+                $messages[] = $filename . ': ' . ($e instanceof \RuntimeException ? $e->getMessage() : self::FILE_FAILED);
             }
         }
         $summary = sprintf('%d facturen opgeslagen; %d mislukt. Ze worden op de achtergrond gelezen; vernieuw de pagina over een paar minuten voor de koppelsuggesties.', $processed, $failed);
@@ -374,11 +374,13 @@ class AVBK_Company_Admin implements AVBK_Component {
                         $processed++;
                     } catch (\Throwable $e) {
                         $failed++;
-                        $messages[] = $filename . ': ' . ($e instanceof \RuntimeException ? $e->getMessage() : 'Dit bestand kon niet worden opgeslagen.');
+                        $messages[] = $filename . ': ' . ($e instanceof \RuntimeException ? $e->getMessage() : self::FILE_FAILED);
                     }
                 }
                 $notice_error = $failed > 0;
                 $message = sprintf('%d loondocumenten verwerkt; %d mislukt.', $processed, $failed) . "\n" . implode("\n", $messages);
+            } elseif ($operation === 'annual_upload') {
+                [$message, $notice_error] = AVBK_Company_Annual::upload($company_id, wp_unslash($_POST), $_FILES['annual_documents'] ?? [], fn(array $file) => $this->validate_upload($file, ['pdf', 'jpg', 'jpeg', 'png', 'webp']));
             } elseif ($operation === 'payroll_tax_reference') {
                 AVBK_Company_Payroll::set_tax_details($company_id, (int) ($_POST['document_id'] ?? 0), sanitize_text_field(wp_unslash($_POST['payment_reference'] ?? '')));
                 $message = 'Betalingskenmerk opgeslagen.';

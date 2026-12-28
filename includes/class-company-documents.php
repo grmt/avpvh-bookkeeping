@@ -1,6 +1,7 @@
 <?php
 defined('ABSPATH') || exit;
 require_once __DIR__ . '/class-exceptions.php';
+require_once __DIR__ . '/class-company-annual.php';
 
 /** Private invoice evidence, stored with its company rather than in public media uploads. */
 class AVBK_Company_Documents {
@@ -11,7 +12,7 @@ class AVBK_Company_Documents {
         AVBK_Companies::company($company_id, 'import');
         [$kind, $period] = self::classification($company_id, $classification);
         if ($kind !== 'invoice' && $uploaded_path === '') {
-            throw new AVBK_Company_Exception('Upload een loonstrookje of belastingopgave.');
+            throw new AVBK_Company_Exception('Upload het bestand van dit loon- of jaardocument.');
         }
         $reference = trim($reference);
         if (mb_strlen($reference) > 2000) {
@@ -142,6 +143,9 @@ class AVBK_Company_Documents {
             return ['invoice', null];
         }
         $kind = $classification['kind'] ?? '';
+        if (isset(AVBK_Company_Annual::KINDS[$kind])) {
+            return [$kind, AVBK_Company_Annual::period((string) ($classification['period'] ?? ''))];
+        }
         if (!AVBK_Company_Payroll::enabled($company_id) || !isset(AVBK_Company_Payroll::KINDS[$kind])) {
             throw new AVBK_Company_Exception('Kies een geldig loondocument voor een administratie met loonadministratie.');
         }
