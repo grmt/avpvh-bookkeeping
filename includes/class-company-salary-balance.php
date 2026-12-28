@@ -152,10 +152,12 @@ class AVBK_Company_Salary_Balance {
 
     /** The description field of an ING line ("Name: … Description: … IBAN: …"); empty without one, the text itself when it is not such a line. */
     private static function description(string $text): string {
-        if (preg_match('/Description:\s*(.*?)\s*(?:IBAN|Reference|Value date|Date\/time|Mandate|Creditor|$):?/s', $text, $m)) {
-            return $m[1];
+        $start = strpos($text, 'Description:');
+        if ($start === false) {
+            return str_starts_with($text, 'Name:') ? '' : $text;
         }
-        return str_starts_with($text, 'Name:') ? '' : $text;
+        $rest = substr($text, $start + strlen('Description:'));
+        return trim(preg_split('/\s(?:IBAN|Reference|Value date|Date\/time|Mandate|Creditor):/', $rest, 2)[0]);
     }
 
     /**
