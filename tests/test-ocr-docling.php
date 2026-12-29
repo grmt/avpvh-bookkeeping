@@ -85,6 +85,10 @@ $de = "Bäckerei Beispiel\n29.12.2026\nBrötchen 1,20\nKuchen 4,50\nZwischensumm
 check(AVBK_OCR::guess_total($de) === 5.0 && AVBK_OCR::guess_date($de) === '2026-12-29', 'German receipt: Summe, not the Zwischensumme or the cash given; date');
 check(AVBK_OCR::guess_total("Subtotaal 15,00\nKorting 3,00\nTotaal 12,00\nTotaal BTW 1,00\nPin 12,00") === 12.0, 'Dutch: subtotal skipped, and the total with VAT, not the VAT total');
 check(AVBK_OCR::guess_total("Totaal excl. BTW 10,00\nBTW 21% 2,10\nTe betalen 12,10") === 12.1, 'Dutch: te betalen, not the total without VAT');
+// Layouts from real receipts (receipt-ocr-benchmark), with fictional shops and amounts.
+check(AVBK_OCR::guess_total("Marché Exemple\nLU 123.456.78\nPain 2,50\nA payer\nCarte Paiement/Karten\n12,40\nMontant EUR 12,40") === 12.4, 'label and amount on separate lines; the 456.78 in a VAT number is no amount');
+check(AVBK_OCR::guess_total("Pommes 3,00\nPoires 9,00\nTOTAL 12,00\nREDUCTION -1,50\nTOTAL 10,50\nCARTE BANCAIRE 10,50\nTotal-EFT EUR: 10,50") === 10.5, 'a total before the discount loses to the amount on the total, the card slip and the EFT line');
+check(AVBK_OCR::guess_total("Réduction de prix total 2,60\nA payer 20,00\nAvec Plus 2,60 € épargné\n2,60") === 20.0, 'a discount line naming the total is no candidate, however often its amount repeats');
 check(AVBK_OCR::guess_store($receipt) === 'Bakkerij Voorbeeld' && AVBK_OCR::guess_store("12\n--") === null, 'shop: the first line with text');
 check(AVBK_OCR::guess_date($receipt) === '2026-08-01' && AVBK_OCR::guess_date('03.08.26') === '2026-08-03' && AVBK_OCR::guess_date('2026-08-03') === '2026-08-03' && AVBK_OCR::guess_date('03.08 2026 07:29') === '2026-08-03' && AVBK_OCR::guess_date('Tel. 26 10 35 35') === null && AVBK_OCR::guess_date('31-02-2026') === null, 'date: the first valid date, also two-digit years and when OCR drops a separator before a 4-digit year');
 
