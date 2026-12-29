@@ -58,7 +58,10 @@ class AVBK_OCR {
     /** Text of a PDF or image via docling-serve's /v1/convert/file, or null on any failure. */
     private static function docling_text(string $base_url, string $file_path, int $timeout): ?string {
         $boundary = 'avbk' . bin2hex(random_bytes(12));
-        $fields = [['to_formats', 'text'], ['ocr_lang', 'nl'], ['ocr_lang', 'en']];
+        // Receipts from abroad too: French and German (Luxembourg, Belgium,
+        // Germany). The OCR engine uses the list for the characters it may
+        // read (ç, à, ä, ß), so a missing language costs accents.
+        $fields = [['to_formats', 'text'], ['ocr_lang', 'nl'], ['ocr_lang', 'en'], ['ocr_lang', 'fr'], ['ocr_lang', 'de']];
         $body = '';
         foreach ($fields as [$name, $value]) {
             $body .= "--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n";
@@ -177,21 +180,33 @@ class AVBK_OCR {
         return $body['document']['text'] ?? null;
     }
 
+    /** A line that names the total: Dutch, English, French, German. */
+    private const TOTAL_LABEL = '/totaa?l|te\s+betalen|verschuldigd|summe|gesamt|zu\s+zahlen|[àa]\s+payer|montant\s+d[ûu]/iu';
+
+    /** A total line that isn't the amount paid: a subtotal, or a total without VAT. */
+    private const NOT_THE_TOTAL = '/sub\s*-?\s*tota|sous[\s-]*total|zwischensumme|hors\s+taxes?|\bHT\b|\bexcl|\bexkl|\bnetto\b/iu';
+
     /**
-     * Best-guess total from raw receipt OCR text — prefers an amount on
-     * (or near) a line containing "totaal"/"total"/"te betalen", falls
-     * back to the largest euro-looking amount found anywhere (receipts
-     * usually have the total as their largest single line amount).
-     * Always just a pre-fill suggestion.
+     * Best-guess total from raw receipt OCR text — the largest amount on a
+     * line naming the total ("totaal", "total TTC", "à payer", "Summe",
+     * ...), skipping subtotals and totals without VAT; the largest is the
+     * one with VAT when a receipt also lists "Totaal BTW" or "Total TVA".
+     * Falls back to the largest euro-looking amount found anywhere
+     * (receipts usually have the total as their largest single line
+     * amount). Always just a pre-fill suggestion.
      */
     public static function guess_total(string $text): ?float {
         $amount_pattern = '/(?<!\d)(\d{1,4}[.,]\d{2})(?!\d)/';
         $lines = preg_split(self::LINE_BREAK, $text) ?: [];
 
+        $totals = [];
         foreach ($lines as $line) {
-            if (preg_match('/totaal|total|te betalen|verschuldigd/i', $line) && preg_match($amount_pattern, $line, $m)) {
-                return self::to_float($m[1]);
+            if (preg_match(self::TOTAL_LABEL, $line) && !preg_match(self::NOT_THE_TOTAL, $line) && preg_match($amount_pattern, $line, $m)) {
+                $totals[] = self::to_float($m[1]);
             }
+        }
+        if ($totals) {
+            return max($totals);
         }
 
         $all_amounts = [];
