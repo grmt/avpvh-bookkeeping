@@ -58,7 +58,10 @@ class AVBK_OCR {
     /** Text of a PDF or image via docling-serve's /v1/convert/file, or null on any failure. */
     private static function docling_text(string $base_url, string $file_path, int $timeout): ?string {
         $boundary = 'avbk' . bin2hex(random_bytes(12));
-        $fields = [['to_formats', 'text'], ['ocr_lang', 'nl'], ['ocr_lang', 'en']];
+        // Receipts from abroad too: French and German (Luxembourg, Belgium,
+        // Germany). The OCR engine uses the list for the characters it may
+        // read (ç, à, ä, ß), so a missing language costs accents.
+        $fields = [['to_formats', 'text'], ['ocr_lang', 'nl'], ['ocr_lang', 'en'], ['ocr_lang', 'fr'], ['ocr_lang', 'de']];
         $body = '';
         foreach ($fields as [$name, $value]) {
             $body .= "--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n";
@@ -178,31 +181,75 @@ class AVBK_OCR {
     }
 
     /**
-     * Best-guess total from raw receipt OCR text — prefers an amount on
-     * (or near) a line containing "totaal"/"total"/"te betalen", falls
-     * back to the largest euro-looking amount found anywhere (receipts
-     * usually have the total as their largest single line amount).
-     * Always just a pre-fill suggestion.
+     * An amount: 1-4 digits, a decimal comma or point, 2 decimals, with an
+     * optional minus. Not part of a longer number, so the "890.83" in a VAT
+     * number like "LU 165.890.83" doesn't count.
+     */
+    private const AMOUNT = '/(?<![\d.,])(-?\d{1,4}[.,]\d{2})(?![\d.,]?\d)/';
+
+    /** A line that names the total: Dutch, English, French, German. */
+    private const TOTAL_LABEL = '/totaa?l|te\s+betalen|verschuldigd|summe|gesamt|zu\s+zahlen|[àa]\s+payer|montant\s+d[ûu]/iu';
+
+    /** A line of the card payment, which carries the amount paid. */
+    private const PAYMENT_LABEL = '/\bmontant\b|paiement|\bcarte\b|karte|\bpin\b|bancontact|maestro|visa|mastercard|\beft\b|payment/iu';
+
+    /** A total line that isn't the amount paid: a subtotal, a total without VAT, a discount or loyalty points. */
+    private const NOT_THE_TOTAL = '/sub\s*-?\s*tota|sous[\s-]*total|zwischensumme|hors\s+taxes?|\bHT\b|\bexcl|\bexkl|\bnetto\b|r[ée]duction|remise|korting|rabatt|[ée]pargn|[ée]conomis|points?|punten/iu';
+
+    /** The positive amounts in a piece of text, in order. @return float[] */
+    private static function amounts(string $text): array {
+        preg_match_all(self::AMOUNT, $text, $m);
+        return array_values(array_filter(array_map([self::class, 'to_float'], $m[1]), fn($a) => $a > 0));
+    }
+
+    /**
+     * Best-guess total from raw receipt OCR text. Candidates are the amount
+     * on each line naming the total ("totaal", "total TTC", "à payer",
+     * "Summe") or the card payment ("Montant EUR", "Carte bancaire", "Pin"),
+     * skipping subtotals, totals without VAT and discounts; when such a line
+     * has no amount, the amounts on the next two lines (OCR often puts a
+     * label and its amount on separate lines). Of the candidates it takes
+     * the amount that appears most often on the receipt — the amount paid
+     * comes back on the total, the payment slip and the VAT table — and the
+     * largest of those. Without candidates, the same choice among all
+     * amounts. Always just a pre-fill suggestion. Measured with
+     * github.com/grmt/receipt-ocr-benchmark.
      */
     public static function guess_total(string $text): ?float {
-        $amount_pattern = '/(?<!\d)(\d{1,4}[.,]\d{2})(?!\d)/';
         $lines = preg_split(self::LINE_BREAK, $text) ?: [];
-
-        foreach ($lines as $line) {
-            if (preg_match('/totaal|total|te betalen|verschuldigd/i', $line) && preg_match($amount_pattern, $line, $m)) {
-                return self::to_float($m[1]);
-            }
+        $count = [];
+        foreach (self::amounts($text) as $amount) {
+            $key = number_format($amount, 2, '.', '');
+            $count[$key] = ($count[$key] ?? 0) + 1;
+        }
+        if (!$count) {
+            return null;
         }
 
-        $all_amounts = [];
-        foreach ($lines as $line) {
-            if (preg_match_all($amount_pattern, $line, $matches)) {
-                foreach ($matches[1] as $match) {
-                    $all_amounts[] = self::to_float($match);
+        $candidates = [];
+        foreach ($lines as $i => $line) {
+            if (!(preg_match(self::TOTAL_LABEL, $line) || preg_match(self::PAYMENT_LABEL, $line)) || preg_match(self::NOT_THE_TOTAL, $line)) {
+                continue;
+            }
+            $own = self::amounts($line);
+            if ($own) {
+                $candidates[] = $own[0];
+                continue;
+            }
+            for ($j = $i + 1; $j <= $i + 2 && $j < count($lines); $j++) {
+                if (preg_match(self::NOT_THE_TOTAL, $lines[$j])) {
+                    break;
                 }
+                array_push($candidates, ...self::amounts($lines[$j]));
             }
         }
-        return $all_amounts ? max($all_amounts) : null;
+        if (!$candidates) {
+            $candidates = array_map('floatval', array_keys($count));
+        }
+
+        $rank = fn(float $a): array => [$count[number_format($a, 2, '.', '')] ?? 0, $a];
+        usort($candidates, fn($a, $b) => $rank($b) <=> $rank($a));
+        return $candidates[0];
     }
 
     private static function to_float(string $amount): float {
@@ -263,8 +310,8 @@ class AVBK_OCR {
      */
     public static function candidates(string $text): array {
         $amounts = [];
-        if (preg_match_all('/(?<!\d)(\d{1,4}[.,]\d{2})(?!\d)/', $text, $matches)) {
-            $amounts = array_values(array_unique(array_map([self::class, 'to_float'], $matches[1]), SORT_REGULAR));
+        if ($found = self::amounts($text)) {
+            $amounts = array_values(array_unique($found, SORT_REGULAR));
             rsort($amounts);
         }
         $dates = [];
